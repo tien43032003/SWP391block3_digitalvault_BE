@@ -27,7 +27,7 @@ Luồng phụ thuộc: `API → BLL → DAL`.
 
 ## Cài đặt và chạy
 
-1. Tạo database `DigitalVaultDB` bằng file `DigitalVaultScript.sql` (do lead cung cấp).
+1. Tạo database `DigitalVaultDB` bằng file `DigitalVault_Script.sql` (do lead cung cấp).
 2. Đặt connection string bằng User Secrets (không commit lên Git):
 
 ```powershell
