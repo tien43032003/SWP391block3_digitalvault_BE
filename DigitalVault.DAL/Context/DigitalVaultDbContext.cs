@@ -50,6 +50,8 @@ public partial class DigitalVaultDbContext : DbContext
 
     public virtual DbSet<ProofOfLife> ProofOfLives { get; set; }
 
+    public virtual DbSet<RefreshToken> RefreshTokens { get; set; }
+
     public virtual DbSet<Role> Roles { get; set; }
 
     public virtual DbSet<SubscriptionPlan> SubscriptionPlans { get; set; }
@@ -481,6 +483,23 @@ public partial class DigitalVaultDbContext : DbContext
                 .HasConstraintName("FK_ProofOfLife_Users");
         });
 
+        modelBuilder.Entity<RefreshToken>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+
+            entity.ToTable("REFRESH_TOKENS");
+
+            entity.HasIndex(e => e.Token, "UQ_REFRESH_TOKENS_Token").IsUnique();
+
+            entity.Property(e => e.Token).HasMaxLength(500);
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetime())");
+
+            entity.HasOne(d => d.User).WithMany()
+                .HasForeignKey(d => d.UserId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("FK_RefreshTokens_Users");
+        });
+
         modelBuilder.Entity<Role>(entity =>
         {
             entity.ToTable("ROLES");
@@ -534,6 +553,7 @@ public partial class DigitalVaultDbContext : DbContext
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetime())");
             entity.Property(e => e.Email).HasMaxLength(150);
             entity.Property(e => e.FullName).HasMaxLength(100);
+            entity.Property(e => e.IdentityNumber).HasMaxLength(20);
             entity.Property(e => e.Phone).HasMaxLength(20);
             entity.Property(e => e.Status)
                 .HasMaxLength(20)
