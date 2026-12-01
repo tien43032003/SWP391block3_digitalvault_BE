@@ -26,8 +26,7 @@ builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
-
-// Swagger có nút Authorize (Bearer JWT + DevUserId khi dev)
+// Swagger có nút Authorize (Bearer JWT + DevUserId khi Development)
 builder.Services.AddSwaggerGen(options =>
 {
     options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
@@ -39,13 +38,15 @@ builder.Services.AddSwaggerGen(options =>
         In = ParameterLocation.Header,
         Description = "Nhập accessToken; Swagger tự thêm tiền tố Bearer."
     });
+
     options.AddSecurityDefinition("DevUserId", new OpenApiSecurityScheme
     {
-        Description = "Development only: Enter UserId to impersonate when no Bearer token is provided",
+        Description = "Development only: Enter UserId to impersonate (e.g. Executor/Verifier/Beneficiary/Admin)",
         Name = DevUserImpersonationMiddleware.HeaderName,
         In = ParameterLocation.Header,
         Type = SecuritySchemeType.ApiKey
     });
+
     options.AddSecurityRequirement(new OpenApiSecurityRequirement
     {
         {
@@ -111,13 +112,14 @@ builder.Services.AddRateLimiter(options =>
 
 var app = builder.Build();
 
+app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseSerilogRequestLogging();
 app.UseVaultErrors();
-app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
+    // [Merged] Cũ của handover: app.UseSwaggerUI();
     app.UseSwaggerUI(options =>
     {
         // Luồng Google dùng cookie nên Swagger phải gửi kèm header này
@@ -129,6 +131,7 @@ app.UseHttpsRedirection();
 app.UseRouting();
 app.UseCors(FrontendCorsPolicy);
 app.UseAuthentication();
+// [Merged] Đặt sau UseAuthentication() (trước đây ở trong block if IsDevelopment phía trên) để không bị UseAuthentication() ghi đè Claims khi test X-Dev-User-Id
 if (app.Environment.IsDevelopment())
 {
     app.UseMiddleware<DevUserImpersonationMiddleware>();
