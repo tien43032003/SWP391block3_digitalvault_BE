@@ -28,6 +28,7 @@ Luồng phụ thuộc: `API → BLL → DAL`.
 ## Cài đặt và chạy
 
 1. Tạo database `DigitalVaultDB` bằng file `DigitalVault_Script.sql` (do lead cung cấp).
+1b. Chạy thêm `database/auth_schema_update.sql` (cột `USERS.IdentityNumber` và bảng `REFRESH_TOKENS` cho chức năng Auth).
 2. Đặt connection string bằng User Secrets (không commit lên Git):
 
 ```powershell
@@ -51,6 +52,9 @@ dotnet run --project DigitalVault.API --launch-profile http
 | --- | --- |
 | `ConnectionStrings:DefaultConnection` | Chuỗi kết nối SQL Server (đặt bằng User Secrets) |
 | `Cors:AllowedOrigins` | Danh sách origin FE được phép gọi API (mặc định `http://localhost:53499`) |
+| `Jwt:SigningKey` | Khoá ký JWT, tối thiểu 32 ký tự (đặt bằng User Secrets). `Jwt:Issuer`, `Jwt:Audience`, `Jwt:LifetimeMinutes` có sẵn trong `appsettings.json` |
+| `Mail:Host`, `Mail:Port`, `Mail:Username`, `Mail:Password`, `Mail:From` | SMTP gửi OTP đăng ký / 2FA Email / Google (đặt bằng User Secrets) |
+| `Google:ClientId`, `Google:ClientSecret`, `Google:FrontendCallbackUrl` | Đăng nhập Google OIDC + OTP; để trống thì chỉ đăng nhập bằng mật khẩu |
 | `Serilog` | Cấu hình logging |
 
 Không log và không trả về mật khẩu hay token.

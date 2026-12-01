@@ -1,3 +1,4 @@
+using DigitalVault.BLL.Security;
 using DigitalVault.BLL.Services;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -17,6 +18,8 @@ public static class DependencyInjection
         services.AddScoped<IExecutorHandoverService, ExecutorHandoverService>();
         services.AddScoped<ILegalVerificationService, LegalVerificationService>();
         services.AddScoped<IBeneficiaryHandoverService, BeneficiaryHandoverService>();
+        services.AddScoped<IdentityService>();
+        services.AddSingleton<OtpService>();
 
         return services;
     }

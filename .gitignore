@@ -425,5 +425,7 @@ FodyWeavers.xsd
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
 
-# Local file storage for runtime uploads
-DigitalVault.API/App_Data/
+# Khoá Data Protection & lưu trữ file cục bộ
+App_Data/
+
+.idea/
