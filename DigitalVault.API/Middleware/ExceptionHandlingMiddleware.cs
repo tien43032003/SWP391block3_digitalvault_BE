@@ -24,11 +24,6 @@ public class ExceptionHandlingMiddleware
         {
             await WriteErrorResponseAsync(context, ex.StatusCode, ex.Message);
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Unhandled exception while processing {Method} {Path}", context.Request.Method, context.Request.Path);
-            await WriteErrorResponseAsync(context, StatusCodes.Status500InternalServerError, "An unexpected error occurred.");
-        }
     }
 
     private static async Task WriteErrorResponseAsync(HttpContext context, int statusCode, string message)
