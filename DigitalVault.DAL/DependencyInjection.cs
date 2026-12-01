@@ -19,6 +19,12 @@ public static class DependencyInjection
 
         // Mỗi Repository mới: thêm một dòng AddScoped<IXxxRepository, XxxRepository>() ở đây
         services.AddScoped<IHealthRepository, HealthRepository>();
+        services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<IHandoverRequestRepository, HandoverRequestRepository>();
+        services.AddScoped<ILegalVerificationRepository, LegalVerificationRepository>();
+        services.AddScoped<IBeneficiaryHandoverRepository, BeneficiaryHandoverRepository>();
+        services.AddScoped<INotificationRepository, NotificationRepository>();
+        services.AddScoped<IAuditLogRepository, AuditLogRepository>();
 
         return services;
     }
