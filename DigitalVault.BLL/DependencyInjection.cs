@@ -10,6 +10,13 @@ public static class DependencyInjection
     {
         // Mỗi Service mới: thêm một dòng AddScoped<IXxxService, XxxService>() ở đây
         services.AddScoped<IHealthService, HealthService>();
+        services.AddSingleton<IFileStorageService, FileStorageService>();
+        services.AddScoped<IEmailService, EmailService>();
+        services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<IAuditLogService, AuditLogService>();
+        services.AddScoped<IExecutorHandoverService, ExecutorHandoverService>();
+        services.AddScoped<ILegalVerificationService, LegalVerificationService>();
+        services.AddScoped<IBeneficiaryHandoverService, BeneficiaryHandoverService>();
 
         return services;
     }

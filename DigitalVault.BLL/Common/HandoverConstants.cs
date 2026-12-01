@@ -1,0 +1,47 @@
+namespace DigitalVault.BLL.Common;
+
+public static class RoleNames
+{
+    public const string User = "User";
+    public const string Executor = "Executor";
+    public const string Verifier = "Verifier";
+    public const string Beneficiary = "Beneficiary";
+    public const string Admin = "Admin";
+}
+
+public static class HandoverRequestStatuses
+{
+    public const string Draft = "Draft";
+    public const string Submitted = "Submitted";
+    public const string NeedMoreInfo = "Need_More_Info";
+    public const string Approved = "Approved";
+    public const string Rejected = "Rejected";
+    public const string Completed = "Completed";
+    public const string Cancelled = "Cancelled";
+}
+
+public static class LegalVerificationStatuses
+{
+    public const string Pending = "Pending";
+    public const string Approved = "Approved";
+    public const string Rejected = "Rejected";
+    public const string NeedMoreInfo = "Need_More_Info";
+}
+
+public static class HandoverCaseStatuses
+{
+    public const string InProgress = "In_Progress";
+    public const string Completed = "Completed";
+}
+
+public static class BeneficiaryReceiptStatuses
+{
+    public const string Confirmed = "Confirmed";
+}
+
+public static class AuditResults
+{
+    public const string Success = "Success";
+    public const string Failed = "Failed";
+    public const string Denied = "Denied";
+}
