@@ -31,8 +31,8 @@ Các tài liệu trước ngày merge nói chưa có refresh token là mô tả 
 Build 0 lỗi/0 cảnh báo; console harness **337 kiểm tra đạt**, gồm upload Owner/Executor, loại bỏ Staff, JWT/Google/2FA, refresh rotation/replay/lock/logout và HTTP swagger.json. `git diff --check` sạch, không còn conflict marker.
 
 ```powershell
-dotnet build LegacyVault.sln --no-restore -p:OutDir=D:/SWP/Project/digital-vault-backend/.artifacts/main-conflict/
-dotnet run --project LegacyVault.Tests --no-build --no-restore --property:OutDir=D:/SWP/Project/digital-vault-backend/.artifacts/main-conflict/
+dotnet build DigitalVault.sln --no-restore -p:OutDir=D:/SWP/Project/digital-vault-backend/.artifacts/main-conflict/
+dotnet run --project DigitalVault.Tests --no-build --no-restore --property:OutDir=D:/SWP/Project/digital-vault-backend/.artifacts/main-conflict/
 ```
 
 Tests dùng SQLite relational và doubles Google/SMTP. Không sửa frontend, không chạy migration, không ghi dữ liệu thật. Merge được giải quyết và stage tại local; chưa tự commit/push.

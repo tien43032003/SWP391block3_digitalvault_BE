@@ -6,7 +6,7 @@
 
 [Upload Owner / giấy chứng tử Executor / loại bỏ Staff](docs/Executor-evidence-update.md)
 
-# LegacyVault / DigitalVault backend
+# DigitalVault / DigitalVault backend
 
 Hướng dẫn test chung cho toàn bộ API: [Huong-dan-test-toan-bo-API.md](docs/Huong-dan-test-toan-bo-API.md) — 97 controller operations, auth/Google/2FA, Owner, Executor, LegalVerifier, Beneficiary, Admin, notifications, chat và mã hóa trường. Các hướng dẫn theo đợt cập nhật bên dưới là tài liệu tham khảo lịch sử.
 
@@ -23,20 +23,20 @@ ASP.NET Core .NET 8, EF Core SQL Server, API → BLL → DAL. API nghiệp vụ 
 ## Chạy và tích hợp
 
 ```powershell
-dotnet restore LegacyVault.sln
-dotnet build LegacyVault.sln
-dotnet run --project LegacyVault.Tests
-dotnet run --project LegacyVault.API --launch-profile https
+dotnet restore DigitalVault.sln
+dotnet build DigitalVault.sln
+dotnet run --project DigitalVault.Tests
+dotnet run --project DigitalVault.API --launch-profile https
 ```
 
-Console test harness, không `dotnet test`. `appsettings.json` là cấu hình mẫu trống; JWT signing key và các credentials phải đặt bằng environment/User Secrets. Không tự seed user/migration hoặc thay schema khi startup.
+Console test harness, không `dotnet test`. `appsettings.json` là cấu hình mẫu trống; JWT signing key và credentials phải đặt bằng environment/User Secrets. Lần khởi động đầu tiên với database chưa có admin yêu cầu `Admin:BootstrapPassword` (tối thiểu 12 ký tự), cấu hình qua User Secrets hoặc biến môi trường `Admin__BootstrapPassword`; không có mật khẩu mặc định trong source. Ứng dụng khởi tạo schema và seed roles, gói miễn phí cùng tài khoản admin ban đầu.
 
 - [Contract frontend JWT và toàn bộ endpoint](docs/Frontend-JWT-integration.md)
 - [Test Swagger](docs/Huong-dan-test-API-Swagger.md)
 - [Google login](docs/Google-login-Swagger.md)
 - [VNPay payment setup and flow](docs/VNPay.md)
 - [Contract login hoàn thiện và giới hạn triển khai](docs/Backend-login.md)
-- [HTTP collection](LegacyVault.http)
+- [HTTP collection](DigitalVault.http)
 - [Trạng thái và giới hạn](docs/Trang-thai-chuc-nang.md)
 - [Báo cáo bàn giao backend](docs/Backend-JWT-handover.md)
 

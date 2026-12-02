@@ -332,7 +332,7 @@ Tất cả các API trong module Admin đều yêu cầu access token mang vai t
       "retentionDays": 30
     },
     "lastUpdatedAt": "2026-10-26T10:30:00Z",
-    "updatedByAdminEmail": "admin@legacyvault.local"
+    "updatedByAdminEmail": "admin@DigitalVault.local"
   }
   ```
 
@@ -445,7 +445,7 @@ Tất cả các API trong module Admin đều yêu cầu access token mang vai t
       "status": "Connected",
       "latencyMs": 28,
       "lastCheckedAt": "2026-10-26T11:00:00Z",
-      "endpointUrl": "https://legacyvault.blob.core.windows.net",
+      "endpointUrl": "https://DigitalVault.blob.core.windows.net",
       "errorMessage": null
     },
     {
@@ -456,7 +456,7 @@ Tất cả các API trong module Admin đều yêu cầu access token mang vai t
       "status": "Connected",
       "latencyMs": 30,
       "lastCheckedAt": "2026-10-26T11:00:00Z",
-      "endpointUrl": "smtp://mail.legacyvault.local:587",
+      "endpointUrl": "smtp://mail.DigitalVault.local:587",
       "errorMessage": null
     }
   ]

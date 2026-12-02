@@ -16,18 +16,18 @@
 - LegalVerifier: list/detail scoped, handover/asset document content chỉ trong cases của hồ sơ; approve/reject/request-additional-information, comment/reviewer/review time và kiểm tra trạng thái/xung đột.
 - Beneficiary: OTP riêng; tài sản/hồ sơ/tài liệu của mình; confirm/read receipt chỉ sau Completed, không lặp. Notifications list/read của User hiện tại và audit các mutation quan trọng.
 
-Toàn bộ method/path/request/response/status/filter/pagination/multipart: [Frontend-JWT-integration.md](Frontend-JWT-integration.md). [LegacyVault.http](../LegacyVault.http) chứa các luồng chính và variables không secrets.
+Toàn bộ method/path/request/response/status/filter/pagination/multipart: [Frontend-JWT-integration.md](Frontend-JWT-integration.md). [DigitalVault.http](../DigitalVault.http) chứa các luồng chính và variables không secrets.
 
 ## File code chính
 
 | Tầng | File thêm/sửa |
 | --- | --- |
-| API auth/security | Authentication/JwtAuthentication.cs, FrontendSecurity.cs, GoogleAuthentication.cs; Program.cs; Swagger/MutationHeaderFilter.cs; appsettings.json; LegacyVault.API.csproj |
+| API auth/security | Authentication/JwtAuthentication.cs, FrontendSecurity.cs, GoogleAuthentication.cs; Program.cs; Swagger/MutationHeaderFilter.cs; appsettings.json; DigitalVault.API.csproj |
 | Controllers | VaultControllers.cs, GoogleAuthController.cs, ManagementControllers.cs |
 | BLL auth | DTOs/AuthDtos.cs; Security/LoginFactorStore.cs; Services/IdentityService.cs, PasswordAuthenticationService.cs |
 | BLL workflow | DTOs/AssetCreationDtos.cs, ManagementDtos.cs; Services/VaultService.cs, ManagementService.cs, RecordVersion.cs, BeneficiaryService.cs, IBeneficiaryService.cs |
 | DAL | Repositories/VaultRepository.cs, WorkflowRepository.cs; Context/WorkflowConcurrency.cs (partial) |
-| Tests | JwtWorkflowTests.cs, TestAuthentication.cs, MainFlowTests.cs, GoogleLoginTests.cs, BeneficiaryAssignmentTests.cs, DatabaseAudit.cs, Program.cs, LegacyVault.Tests.csproj |
+| Tests | JwtWorkflowTests.cs, TestAuthentication.cs, MainFlowTests.cs, GoogleLoginTests.cs, BeneficiaryAssignmentTests.cs, DatabaseAudit.cs, Program.cs, DigitalVault.Tests.csproj |
 Role Staff đã loại khỏi nghiệp vụ; không seed/xóa/chuyển dữ liệu thật. Xem [audit Staff cũ](../database/review-legacy-staff.sql).
 
 BeneficiaryService placeholder đã được thay bằng DTO/repository-backed wrapper có OTP gate và nối DI/controller. Google tests chuyển sang in-process TestServer với HTTPS scheme, không import private key bằng UserKeySet/EphemeralKeySet và không tắt xác minh production.
@@ -35,11 +35,11 @@ BeneficiaryService placeholder đã được thay bằng DTO/repository-backed w
 ## Build và test thực tế
 
 ```powershell
-dotnet build LegacyVault.sln --no-restore -p:OutDir=D:/SWP/Project/digital-vault-backend/.artifacts/jwt-console/
-dotnet run --project LegacyVault.Tests --no-restore --property:OutDir=D:/SWP/Project/digital-vault-backend/.artifacts/jwt-console/
+dotnet build DigitalVault.sln --no-restore -p:OutDir=D:/SWP/Project/digital-vault-backend/.artifacts/jwt-console/
+dotnet run --project DigitalVault.Tests --no-restore --property:OutDir=D:/SWP/Project/digital-vault-backend/.artifacts/jwt-console/
 ```
 
-Build thành công **0 lỗi, 0 cảnh báo**. Console harness kết thúc exit 0, **256 kiểm tra đạt**, không tính skip/chưa chạy. OutDir riêng tránh ghi đè DLL của phiên API đang chạy. Lệnh thông thường vẫn là `dotnet run --project LegacyVault.Tests`, không dotnet test.
+Build thành công **0 lỗi, 0 cảnh báo**. Console harness kết thúc exit 0, **256 kiểm tra đạt**, không tính skip/chưa chạy. OutDir riêng tránh ghi đè DLL của phiên API đang chạy. Lệnh thông thường vẫn là `dotnet run --project DigitalVault.Tests`, không dotnet test.
 
 Chỉ Executor được phân công xử lý hồ sơ; không còn intake hoặc fallback Staff. Xem [contract mới](Executor-evidence-update.md).
 
@@ -53,7 +53,7 @@ Role Staff đã loại khỏi nghiệp vụ; không seed/xóa/chuyển dữ li�
 
 Audit bổ sung xác nhận UpdatedAt của USERS/AUTHENTICATIONS/DIGITAL_VAULTS/DIGITAL_ASSETS là datetime2 precision 7. RecordVersion đảm bảo version tăng kể cả hai mutation trong cùng clock tick; không đổi schema. Nếu deploy database khác, phải kiểm tra precision này trước khi dựa vào token timestamp.
 
-Frontend Git status trước/sau đều sạch; không tạo/sửa/xóa/format file frontend. File người dùng docs/Danh-sach-API-da-lam.md giữ nguyên SHA256 `CC963F0E6283F3E5741FD21D1C9AF6989C138BC5B983215B4EEA18BF41D6F131`. Entity files và LegacyVaultDbContext.cs scaffold không đổi. `git diff --check` cuối cùng exit 0.
+Frontend Git status trước/sau đều sạch; không tạo/sửa/xóa/format file frontend. File người dùng docs/Danh-sach-API-da-lam.md giữ nguyên SHA256 `CC963F0E6283F3E5741FD21D1C9AF6989C138BC5B983215B4EEA18BF41D6F131`. Entity files và DigitalVaultDbContext.cs scaffold không đổi. `git diff --check` cuối cùng exit 0.
 
 ## Giới hạn và việc đội frontend cần làm
 

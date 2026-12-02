@@ -19,13 +19,13 @@ https://vault-owner-be.huydevops.id.vn/api/auth/google/oidc-callback
 For local development, add `https://localhost:7015/api/auth/google/oidc-callback` as an additional authorized redirect URI.
 
 ```powershell
-dotnet user-secrets set "Google:ClientId" "YOUR_CLIENT_ID" --project LegacyVault.API
-dotnet user-secrets set "Google:ClientSecret" "YOUR_CLIENT_SECRET" --project LegacyVault.API
-dotnet user-secrets set "Mail:Host" "YOUR_SMTP_HOST" --project LegacyVault.API
-dotnet user-secrets set "Mail:Port" "587" --project LegacyVault.API
-dotnet user-secrets set "Mail:Username" "YOUR_SMTP_USERNAME" --project LegacyVault.API
-dotnet user-secrets set "Mail:Password" "YOUR_SMTP_PASSWORD" --project LegacyVault.API
-dotnet user-secrets set "Mail:From" "YOUR_SENDER_EMAIL" --project LegacyVault.API
+dotnet user-secrets set "Google:ClientId" "YOUR_CLIENT_ID" --project DigitalVault.API
+dotnet user-secrets set "Google:ClientSecret" "YOUR_CLIENT_SECRET" --project DigitalVault.API
+dotnet user-secrets set "Mail:Host" "YOUR_SMTP_HOST" --project DigitalVault.API
+dotnet user-secrets set "Mail:Port" "587" --project DigitalVault.API
+dotnet user-secrets set "Mail:Username" "YOUR_SMTP_USERNAME" --project DigitalVault.API
+dotnet user-secrets set "Mail:Password" "YOUR_SMTP_PASSWORD" --project DigitalVault.API
+dotnet user-secrets set "Mail:From" "YOUR_SENDER_EMAIL" --project DigitalVault.API
 ```
 
 Cần JWT signing key và connection string như [contract frontend](Frontend-JWT-integration.md). Credentials mẫu trên không dùng thật; không commit secrets.

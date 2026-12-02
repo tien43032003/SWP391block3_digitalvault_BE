@@ -11,7 +11,7 @@
 **/App_Data/
 .artifacts/
 /AllCode.txt
-/LegacyVault.sln
+/DigitalVault.sln
 /NOTES.md
 
 # Ignore appsettings secrets

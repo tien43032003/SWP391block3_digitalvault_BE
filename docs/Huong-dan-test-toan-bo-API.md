@@ -1,4 +1,4 @@
-# Hướng dẫn test toàn bộ API LegacyVault / DigitalVault
+# Hướng dẫn test toàn bộ API DigitalVault / DigitalVault
 
 Cập nhật theo mã nguồn ngày 24/10/2026. Đây là tài liệu test tổng hợp: **97 operation trong controller**, callback OIDC và SignalR. Có thể thực hiện luồng chính chỉ với tài liệu này và Swagger, không cần đọc các hướng dẫn lịch sử. “Có endpoint” không đồng nghĩa mọi nhóm đã được test production; xem giới hạn ở cuối.
 
@@ -7,10 +7,10 @@ Cập nhật theo mã nguồn ngày 24/10/2026. Đây là tài liệu test tổn
 Backend .NET 8, API → BLL → DAL. Dùng SDK tương thích `global.json` hiện tại (`8.0.100`, rollForward `latestFeature`); AGENTS.md có mô tả SDK cũ. Console harness không phải xUnit/NUnit.
 
 ```powershell
-dotnet restore LegacyVault.sln
-dotnet build LegacyVault.sln --no-restore
-dotnet run --project LegacyVault.Tests
-dotnet run --project LegacyVault.API --launch-profile https
+dotnet restore DigitalVault.sln
+dotnet build DigitalVault.sln --no-restore
+dotnet run --project DigitalVault.Tests
+dotnet run --project DigitalVault.API --launch-profile https
 ```
 
 **Trước khi chạy API:** trỏ connection string sang database test riêng. `Program.cs` hiện gọi `EnsureCreatedAsync` và `DbInitializer.SeedAsync` khi khởi động; không khởi chạy với connection production để thử API. Không dùng tài khoản/dữ liệu thật cho các bước tạo user, đổi role, khóa user hoặc bàn giao.
@@ -21,7 +21,7 @@ Swagger: `https://localhost:7015/swagger`; OpenAPI: `https://localhost:7015/swag
 
 | Nhóm cấu hình | Nội dung cần chuẩn bị |
 | --- | --- |
-| `ConnectionStrings:LegacyVault` | SQL Server test, schema tương thích entity scaffold |
+| `ConnectionStrings:DigitalVault` | SQL Server test, schema tương thích entity scaffold |
 | `Jwt:Issuer`, `Jwt:Audience`, `Jwt:SigningKey`, `Jwt:LifetimeMinutes` | Key ngẫu nhiên ít nhất 32 byte; lifetime 1–30 phút, mặc định 15 |
 | `Security:EncryptionKey` | Base64 của key AES 32 byte, giữ ổn định để đọc file cũ |
 | `Security:SignerCertificates:<id>` | Main hiện dùng **giá trị PEM đầu tiên** làm public key chung cho mọi user; hỗ trợ chuỗi newline escaped |
@@ -508,4 +508,4 @@ Chưa xác minh schema/concurrency SQL Server thật, chứng thư production, G
 
 Chưa có API public invitation người chưa đăng ký, enroll 2FA, reset/change password hoặc update profile dù có DTO/service rời rạc; không tự suy ra endpoint từ tên class. Swagger/OpenAPI và `/hubs/chat/negotiate` là endpoint framework, không tính vào 97 controller operations. Không có API Staff/intake Staff.
 
-Request mẫu tiện chạy: `LegacyVault.http` ở root; tài liệu này vẫn là hướng dẫn đầy đủ độc lập. Khi thêm/xóa endpoint, cập nhật bảng tương ứng và đối chiếu toàn bộ controller/Swagger để không thiếu operation.
+Request mẫu tiện chạy: `DigitalVault.http` ở root; tài liệu này vẫn là hướng dẫn đầy đủ độc lập. Khi thêm/xóa endpoint, cập nhật bảng tương ứng và đối chiếu toàn bộ controller/Swagger để không thiếu operation.

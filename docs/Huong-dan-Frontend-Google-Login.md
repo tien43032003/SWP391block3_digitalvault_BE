@@ -1,6 +1,6 @@
 # Hướng dẫn tích hợp Đăng nhập Google (Google Login) cho Frontend
 
-Tài liệu này hướng dẫn chi tiết quy trình tích hợp API đăng nhập Google giữa Frontend (React/Vue/Next.js/v.v.) và Backend `LegacyVault`.
+Tài liệu này hướng dẫn chi tiết quy trình tích hợp API đăng nhập Google giữa Frontend (React/Vue/Next.js/v.v.) và Backend `DigitalVault`.
 
 ---
 

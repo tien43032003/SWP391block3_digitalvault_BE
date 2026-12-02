@@ -75,7 +75,7 @@ Test Swagger: giữ `Google:FrontendCallbackUrl` trống. Khi FE sẵn sàng, đ
 
 Đây là trang hoàn tất FE, khác Google Authorized redirect URI `/api/auth/google/oidc-callback`. Sau redirect, FE GET `/api/auth/google/challenge` với cookie tạm; URL không có JWT/OTP/challengeId. Không nhận returnUrl tùy ý từ client.
 
-Secrets/configuration: [Frontend-JWT-integration.md](Frontend-JWT-integration.md). Mẫu request: [LegacyVault.http](../LegacyVault.http). Google/SMTP: [Google-login-Swagger.md](Google-login-Swagger.md).
+Secrets/configuration: [Frontend-JWT-integration.md](Frontend-JWT-integration.md). Mẫu request: [DigitalVault.http](../DigitalVault.http). Google/SMTP: [Google-login-Swagger.md](Google-login-Swagger.md).
 
 ## Giới hạn
 
@@ -86,8 +86,8 @@ Logout không revoke JWT đã cấp. Model RefreshToken và migration từ main 
 ## Kiểm chứng
 
 ```powershell
-dotnet build LegacyVault.sln --no-restore
-dotnet run --project LegacyVault.Tests
+dotnet build DigitalVault.sln --no-restore
+dotnet run --project DigitalVault.Tests
 git diff --check
 ```
 
@@ -96,6 +96,6 @@ Console harness dùng SQLite relational cô lập và test doubles Google/SMTP. 
 Kết quả ngày 14/10/2026: build 0 lỗi/0 cảnh báo, **301 kiểm tra đạt**. Thực tế dùng output riêng để tránh DLL bị khóa bởi API đang chạy:
 
 ```powershell
-dotnet build LegacyVault.sln --no-restore -p:OutDir=D:/SWP/Project/digital-vault-backend/.artifacts/login-final/
-dotnet run --project LegacyVault.Tests --no-build --no-restore --property:OutDir=D:/SWP/Project/digital-vault-backend/.artifacts/login-final/
+dotnet build DigitalVault.sln --no-restore -p:OutDir=D:/SWP/Project/digital-vault-backend/.artifacts/login-final/
+dotnet run --project DigitalVault.Tests --no-build --no-restore --property:OutDir=D:/SWP/Project/digital-vault-backend/.artifacts/login-final/
 ```

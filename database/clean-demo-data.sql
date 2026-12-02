@@ -1,5 +1,5 @@
 -- =============================================================================
--- SCRIPT DỌN SẠCH DỮ LIỆU HỆ THỐNG ĐỂ CHUẨN BỊ DEMO (LEGACYVAULT)
+-- SCRIPT DỌN SẠCH DỮ LIỆU HỆ THỐNG ĐỂ CHUẨN BỊ DEMO (DigitalVault)
 -- Giữ lại:
 --   1. Danh mục hệ thống: ROLES, SUBSCRIPTION_PLANS
 --   2. Các tài khoản USERS (kèm mật khẩu AUTHENTICATIONS, phân quyền USER_ROLES,

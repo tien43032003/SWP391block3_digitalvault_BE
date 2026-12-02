@@ -11,8 +11,8 @@ Thực hiện trực tiếp trên Swagger UI của backend hiện tại. API gi�
 1. Mở terminal tại D:\SWP\Project\digital-vault-backend.
 
 ```powershell
-dotnet build LegacyVault.sln
-dotnet run --project LegacyVault.API --launch-profile https
+dotnet build DigitalVault.sln
+dotnet run --project DigitalVault.API --launch-profile https
 ```
 
 2. Mở trình duyệt: https://localhost:7015/swagger
@@ -42,7 +42,7 @@ Không có tài khoản/ID mẫu được seed sẵn. Mọi email, mật khẩu 
 
 | Tên cấu hình | Giá trị |
 | --- | --- |
-| ConnectionStrings__LegacyVault | Connection string SQL Server của database test. |
+| ConnectionStrings__DigitalVault | Connection string SQL Server của database test. |
 | Security__EncryptionKey | Base64 của khóa AES 32 byte; giữ nguyên để giải mã file đã lưu. |
 | Security__SignerCertificates__<userId> | Chứng thư X.509 PEM của chủ sở hữu/executor tương ứng. |
 | Security__TrustedRootCertificates__0 | Tùy chọn: CA gốc PEM cho PKI nội bộ; nếu bỏ trống dùng trust store hệ điều hành. |
@@ -52,7 +52,7 @@ Không có tài khoản/ID mẫu được seed sẵn. Mọi email, mật khẩu 
 Ví dụ User Secrets cho kết nối (thay placeholder, không chép mật khẩu thật vào tài liệu):
 
 ```powershell
-dotnet user-secrets set "ConnectionStrings:LegacyVault" "<connection-string-test>" --project LegacyVault.API
+dotnet user-secrets set "ConnectionStrings:DigitalVault" "<connection-string-test>" --project DigitalVault.API
 ```
 
 Nếu trình duyệt báo chứng chỉ HTTPS chưa được tin cậy:
@@ -93,7 +93,7 @@ POST /api/auth/login
 }
 ```
 
-Kỳ vọng: 200, body có userId và roles. Browser lưu cookie LegacyVault.Session và tự gửi khi test các API khác cùng origin HTTPS. Không dùng http://localhost:5131 để test đăng nhập vì cookie có Secure.
+Kỳ vọng: 200, body có userId và roles. Browser lưu cookie DigitalVault.Session và tự gửi khi test các API khác cùng origin HTTPS. Không dùng http://localhost:5131 để test đăng nhập vì cookie có Secure.
 
 POST /api/auth/logout → Try it out → Execute. Kỳ vọng: 204, không có body. Gọi API yêu cầu đăng nhập sau logout phải trả 401.
 
@@ -303,7 +303,7 @@ Body lỗi nghiệp vụ thường có status và detail. Lỗi model validation
 | --- | --- |
 | Không mở được Swagger | API có chạy không; dùng profile https và môi trường Development; mở đúng https://localhost:7015/swagger. Swagger không bật ở Production. |
 | Cảnh báo HTTPS | Chạy dotnet dev-certs https --trust, sau đó mở lại browser. |
-| 503 Missing ConnectionStrings:LegacyVault | Cấu hình User Secrets/biến môi trường rồi restart API. |
+| 503 Missing ConnectionStrings:DigitalVault | Cấu hình User Secrets/biến môi trường rồi restart API. |
 | 500 khi đọc/ghi dữ liệu | Xem log; kiểm tra SQL, schema/check constraints, quyền truy cập, file tồn tại và khóa giải mã. Không dùng schema.sql hiện tại để tạo bảng vì script không có CREATE TABLE. |
 | Login 401 | Kiểm tra email/password thật, user Active, khóa tài khoản và định dạng PasswordHash; không nhập hash làm password. |
 | Login thành công nhưng API vẫn 401 | Dùng cùng origin HTTPS; cookie Secure có thể không được gửi qua HTTP; tránh đổi localhost sang 127.0.0.1. |
@@ -326,7 +326,7 @@ Body lỗi nghiệp vụ thường có status và detail. Lỗi model validation
 ### Chạy bộ kiểm tra nghiệp vụ độc lập
 
 ```powershell
-dotnet run --project LegacyVault.Tests
+dotnet run --project DigitalVault.Tests
 ```
 
 Đây là executable kiểm tra, không chạy bằng dotnet test. Bộ kiểm tra dùng repository/storage/SMTP giả lập; không thay thế test Swagger với SQL Server, SMTP và chứng thư thật. Các ca hướng dẫn ở trên là kết quả mong đợi theo code; không khẳng định đã chạy thành công trên database của bạn.

@@ -4,7 +4,7 @@
 
 # Phân tích entities scaffold và kiểm thử
 
-Đã đối chiếu `LegacyVault.DAL/Entities` và mapping trong `LegacyVaultDbContext` với database được cấu hình qua User Secrets. Có **24 entity CLR và 1 bảng liên kết USER_ROLES**, tổng cộng 25 bảng. Lệnh kiểm tra SQL chỉ SELECT danh sách role và metadata; không đổi schema hoặc tạo tài khoản trong database hiện tại. Đối chiếu tên cột không phát hiện cột bị thiếu; đây không phải kiểm chứng toàn bộ kiểu dữ liệu/index/constraint trên server.
+Đã đối chiếu `DigitalVault.DAL/Entities` và mapping trong `DigitalVaultDbContext` với database được cấu hình qua User Secrets. Có **24 entity CLR và 1 bảng liên kết USER_ROLES**, tổng cộng 25 bảng. Lệnh kiểm tra SQL chỉ SELECT danh sách role và metadata; không đổi schema hoặc tạo tài khoản trong database hiện tại. Đối chiếu tên cột không phát hiện cột bị thiếu; đây không phải kiểm chứng toàn bộ kiểu dữ liệu/index/constraint trên server.
 
 ## Nguyên nhân lỗi đăng ký 503
 
@@ -57,8 +57,8 @@ Owner không còn khai báo OwnerAlive hoặc upload giấy chứng tử. Purpos
 ## Kiểm thử
 
 ```powershell
-dotnet build LegacyVault.sln
-dotnet run --project LegacyVault.Tests
+dotnet build DigitalVault.sln
+dotnet run --project DigitalVault.Tests
 ```
 
 Test nghiệp vụ bao gồm phân quyền, chữ ký RSA, AES-GCM, OTP, đăng ký/login, email trùng và không cho truyền role. Test quan hệ chạy qua **VaultRepository và DbContext thật** trên SQLite in-memory, không phải EF InMemory provider: kiểm tra FK Authentication.UserId, USER_ROLES, tạo/tái sử dụng Owner, đọc lại dữ liệu, login và rollback sau khi SQL đã ghi nhưng trước khi commit.
@@ -68,7 +68,7 @@ SQLite test không khẳng định hành vi lock/deadlock hoặc mọi kiểu d�
 Đối chiếu database SQL Server đang cấu hình bằng lệnh chỉ đọc:
 
 ```powershell
-dotnet run --project LegacyVault.Tests -- --database-audit
+dotnet run --project DigitalVault.Tests -- --database-audit
 ```
 
 Lệnh đọc cấu hình API/User Secrets/biến môi trường, in danh sách role, so sánh tên cột của 25 bảng và đọc CHECK constraints; không in connection string, password hash hoặc hồ sơ người dùng. API đang chạy có thể khóa DLL khi build: dừng bằng Ctrl+C rồi build/run lại, hoặc build với OutDir riêng để kiểm thử mà không dừng phiên hiện tại.

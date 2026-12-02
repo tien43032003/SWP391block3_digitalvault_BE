@@ -48,6 +48,6 @@ Không thêm bảng/cột, chạy migration hoặc sửa frontend. Không tự c
 Kết quả: build 0 lỗi/0 cảnh báo, **356 kiểm tra đạt**, git diff --check sạch. Lệnh kiểm chứng dùng output riêng:
 
 ```powershell
-dotnet build LegacyVault.sln --no-restore -p:OutDir=D:/SWP/Project/digital-vault-backend/.artifacts/google-direct/
-dotnet run --project LegacyVault.Tests --no-build --no-restore --property:OutDir=D:/SWP/Project/digital-vault-backend/.artifacts/google-direct/
+dotnet build DigitalVault.sln --no-restore -p:OutDir=D:/SWP/Project/digital-vault-backend/.artifacts/google-direct/
+dotnet run --project DigitalVault.Tests --no-build --no-restore --property:OutDir=D:/SWP/Project/digital-vault-backend/.artifacts/google-direct/
 ```

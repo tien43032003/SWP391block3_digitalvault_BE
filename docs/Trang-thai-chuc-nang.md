@@ -2,7 +2,7 @@
 
 [Upload Owner / giấy chứng tử Executor / loại bỏ Staff](Executor-evidence-update.md)
 
-# Trạng thái LegacyVault — JWT Bearer
+# Trạng thái DigitalVault — JWT Bearer
 
 ## Đã triển khai
 
@@ -27,4 +27,4 @@ Kết quả ngày 15/10/2026: build 0 lỗi/0 cảnh báo, console harness **330
 
 Build/test console bằng SQLite relational và Google/SMTP doubles, không seed test trên SQL Server. Google test dùng TestServer, không import chứng thư Windows. SELECT audit kết nối được, so sánh 25 bảng không thiếu cột, xác nhận ExecutorId NOT NULL và mô tả kho nvarchar(500). Audit không chứng minh toàn bộ schema, constraints/index hoặc SQL Server concurrency. Google/SMTP thật và chứng thư production chưa được kiểm chứng.
 
-[Contract và danh sách API hiện tại](Frontend-JWT-integration.md), [Swagger](Huong-dan-test-API-Swagger.md), [HTTP collection](../LegacyVault.http). File người dùng Danh-sach-API-da-lam.md được giữ nguyên và có thể mô tả contract cũ.
+[Contract và danh sách API hiện tại](Frontend-JWT-integration.md), [Swagger](Huong-dan-test-API-Swagger.md), [HTTP collection](../DigitalVault.http). File người dùng Danh-sach-API-da-lam.md được giữ nguyên và có thể mô tả contract cũ.

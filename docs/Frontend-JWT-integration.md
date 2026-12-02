@@ -2,18 +2,18 @@
 
 > Cập nhật 17/10/2026: main đã bổ sung refresh token; xem [contract auth sau merge](Merge-main-2026-10-17.md). Các mô tả chưa có refresh token bên dưới thuộc phiên bản trước.
 
-# LegacyVault: tích hợp frontend bằng JWT Bearer
+# DigitalVault: tích hợp frontend bằng JWT Bearer
 
 API → BLL → DAL, ASP.NET Core .NET 8. Các entity/context scaffold và database schema được giữ nguyên. Frontend không được chỉnh sửa trong lần triển khai này.
 
 ## 1. Cấu hình và chạy
 
-`LegacyVault.API/appsettings.json` là mẫu trống, không chứa credentials. Cấu hình qua User Secrets hoặc environment; không đưa secrets vào Git:
+`DigitalVault.API/appsettings.json` là mẫu trống, không chứa credentials. Cấu hình qua User Secrets hoặc environment; không đưa secrets vào Git:
 
 ```powershell
-dotnet user-secrets set "Jwt:SigningKey" "YOUR_RANDOM_SIGNING_KEY_AT_LEAST_32_BYTES" --project LegacyVault.API
-dotnet user-secrets set "ConnectionStrings:LegacyVault" "YOUR_SQL_SERVER_CONNECTION_STRING" --project LegacyVault.API
-dotnet run --project LegacyVault.API --launch-profile https
+dotnet user-secrets set "Jwt:SigningKey" "YOUR_RANDOM_SIGNING_KEY_AT_LEAST_32_BYTES" --project DigitalVault.API
+dotnet user-secrets set "ConnectionStrings:DigitalVault" "YOUR_SQL_SERVER_CONNECTION_STRING" --project DigitalVault.API
+dotnet run --project DigitalVault.API --launch-profile https
 ```
 
 Dùng khóa ngẫu nhiên đủ mạnh, không dùng chuỗi mẫu trên. JWT không cấu hình hợp lệ sẽ làm startup thất bại, không tự dùng khóa giả. JWT HS256, issuer/audience bắt buộc, lifetime mặc định 15 phút (cấu hình 1–30 phút), clock skew 15 giây. Cấu hình chi tiết:
@@ -22,7 +22,7 @@ Dùng khóa ngẫu nhiên đủ mạnh, không dùng chuỗi mẫu trên. JWT kh
 | --- | --- |
 | `Jwt__SigningKey`, `Jwt__Issuer`, `Jwt__Audience`, `Jwt__LifetimeMinutes` | Khóa ký và tham số xác minh JWT |
 | `Cors__Origins__0`, `Cors__Origins__1` | Origin frontend cụ thể, không path/wildcard; mặc định localhost:5173 |
-| `ConnectionStrings__LegacyVault` | SQL Server hiện hữu |
+| `ConnectionStrings__DigitalVault` | SQL Server hiện hữu |
 | `Google__ClientId`, `Google__ClientSecret` | Google OAuth web client |
 | `Google__FrontendCallbackUrl` | Tùy chọn: URL FE cố định trên origin CORS allowlist, không query/fragment; trống để test Swagger |
 | `Mail__Host`, `Mail__Port`, `Mail__Username`, `Mail__Password`, `Mail__From` | SMTP TLS, mặc định port 587 |
@@ -203,7 +203,7 @@ OTP/challenge và TOTP replay tracking hiện trong bộ nhớ một instance; r
 
 SELECT audit đã đối chiếu 25 bảng không thiếu cột; ExecutorId bắt buộc int, Description kho nvarchar(500). Đây chưa phải xác minh mọi kiểu dữ liệu/index/constraints hoặc concurrency SQL Server. Test dùng SQLite relational và external doubles, Google OIDC in-process không import chứng thư Windows. Google/SMTP thật và cert production chưa được kiểm chứng.
 
-Chạy `dotnet run --project LegacyVault.Tests` (console harness, không dotnet test). Các luồng chính có [LegacyVault.http](../LegacyVault.http).
+Chạy `dotnet run --project DigitalVault.Tests` (console harness, không dotnet test). Các luồng chính có [DigitalVault.http](../DigitalVault.http).
 
 Build/test cuối: 0 lỗi/0 cảnh báo, **256 kiểm tra đạt**. Xem [báo cáo bàn giao](Backend-JWT-handover.md). Tham khảo thuật toán: [ASP.NET Core JWT validation](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-jwt-bearer-authentication), [RFC 6238 TOTP](https://www.rfc-editor.org/rfc/rfc6238).
 # Bổ sung contract Executor/LegalVerifier — 19/10/2026

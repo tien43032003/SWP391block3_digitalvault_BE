@@ -4,7 +4,7 @@
 
 [Upload Owner / giấy chứng tử Executor / loại bỏ Staff](Executor-evidence-update.md)
 
-# LegacyVault API
+# DigitalVault API
 
 ## Tên Owner và tài sản trong đơn Executor
 
@@ -73,4 +73,4 @@ Các endpoint cũ được tái sử dụng; list cũ giữ mảng, list workflo
 
 Mỗi file upload ≤10 MiB, backend xác minh nội dung/MIME, mã hóa AES-256-GCM; không E2EE. Giấy tờ và hồ sơ được thu hồi bằng Status, không xóa lịch sử. Các mutation bị bảo vệ khi đang/đã bàn giao; concurrency vault/asset/request/legal/case ngăn ghi đè.
 
-Không có invitation/refresh token persistence đúng mục đích, không tạo User giả. Chưa có API cấp tài khoản nhân viên. Xem [collection HTTP](../LegacyVault.http), [Swagger](Huong-dan-test-API-Swagger.md) và [Google](Google-login-Swagger.md).
+Không có invitation/refresh token persistence đúng mục đích, không tạo User giả. Chưa có API cấp tài khoản nhân viên. Xem [collection HTTP](../DigitalVault.http), [Swagger](Huong-dan-test-API-Swagger.md) và [Google](Google-login-Swagger.md).

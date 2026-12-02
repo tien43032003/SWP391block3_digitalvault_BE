@@ -41,4 +41,4 @@ Executor được phân công và LegalVerifier được giao đọc thêm field
 5. Với Owner có giấy chứng tử đang được xử lý hoặc kết quả pháp lý đã duyệt, POST trả 409 và giữ nguyên dữ liệu cũ.
 6. Đổi token Executor/LegalVerifier được phân công để kiểm tra field bổ sung trong owner-status. Không được phân công vẫn không có quyền đọc chi tiết.
 
-Collection: [LegacyVault.http](../LegacyVault.http). Console harness: `dotnet run --project LegacyVault.Tests`; kiểm tra HTTP, persistence SQLite, lịch mặc định/tùy chỉnh, giới hạn quyền và xung đột pháp lý. Chưa kiểm chứng khóa/concurrency trên SQL Server thật; không chạy migration hoặc seed database thật để test tính năng.
+Collection: [DigitalVault.http](../DigitalVault.http). Console harness: `dotnet run --project DigitalVault.Tests`; kiểm tra HTTP, persistence SQLite, lịch mặc định/tùy chỉnh, giới hạn quyền và xung đột pháp lý. Chưa kiểm chứng khóa/concurrency trên SQL Server thật; không chạy migration hoặc seed database thật để test tính năng.

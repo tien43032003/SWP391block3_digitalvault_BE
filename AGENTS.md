@@ -2,12 +2,12 @@
 
 ## Project Structure & Architecture
 
-`LegacyVault.sln` contains four .NET 8 projects:
+`DigitalVault.sln` contains four .NET 8 projects:
 
-- `LegacyVault.API/`: ASP.NET Core controllers, authentication, middleware, dependency injection, and Swagger configuration.
-- `LegacyVault.BLL/`: business services, DTOs, validation, OTP, and document security.
-- `LegacyVault.DAL/`: scaffolded entities, EF Core context, repositories, and file storage.
-- `LegacyVault.Tests/`: executable test harness, HTTP integration tests, and SQLite relational tests.
+- `DigitalVault.API/`: ASP.NET Core controllers, authentication, middleware, dependency injection, and Swagger configuration.
+- `DigitalVault.BLL/`: business services, DTOs, validation, OTP, and document security.
+- `DigitalVault.DAL/`: scaffolded entities, EF Core context, repositories, and file storage.
+- `DigitalVault.Tests/`: executable test harness, HTTP integration tests, and SQLite relational tests.
 
 Preserve **API → BLL → DAL**. Controllers delegate business decisions to services; services access persistence through repositories. Keep scaffolded entity/context files intact; add model customization through partial files such as `WorkflowConcurrency.cs`. `docs/` contains API and Swagger instructions; `database/` contains database scripts. The root PNG is a project reference image.
 
@@ -16,10 +16,10 @@ Preserve **API → BLL → DAL**. Controllers delegate business decisions to ser
 Use SDK `9.0.315`, specified in `global.json`.
 
 ```powershell
-dotnet restore LegacyVault.sln
-dotnet build LegacyVault.sln --no-restore
-dotnet run --project LegacyVault.Tests
-dotnet run --project LegacyVault.API --launch-profile https
+dotnet restore DigitalVault.sln
+dotnet build DigitalVault.sln --no-restore
+dotnet run --project DigitalVault.Tests
+dotnet run --project DigitalVault.API --launch-profile https
 dotnet tool restore
 ```
 

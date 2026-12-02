@@ -34,4 +34,4 @@ Chỉ Executor được phân công xử lý hồ sơ; không còn intake hoặc
 
 Login B bằng JWT, xác minh OTP beneficiary riêng để xem di sản. Chỉ định B không tự mở tài sản. Confirm receipt chỉ sau Completed, không thể confirm thay người khác/lặp.
 
-Toàn bộ method/path/DTO, state machine, status codes và pagination: [Frontend-JWT-integration.md](Frontend-JWT-integration.md). Test console: `dotnet run --project LegacyVault.Tests`; dùng SQLite relational và external doubles, không database thật.
+Toàn bộ method/path/DTO, state machine, status codes và pagination: [Frontend-JWT-integration.md](Frontend-JWT-integration.md). Test console: `dotnet run --project DigitalVault.Tests`; dùng SQLite relational và external doubles, không database thật.

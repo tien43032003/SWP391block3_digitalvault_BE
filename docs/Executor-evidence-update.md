@@ -47,15 +47,15 @@ Có [script chuyển phân công riêng](../database/reassign-legacy-staff.sql),
 
 Đã kiểm tra bản đầu: chỉ OwnerController có POST upload asset; không có POST trùng ở OwnerManagementController. Giữ một action, bỏ UploadDocumentAsync/UploadDocumentInput không có caller. Test quét method + normalized route và gọi swagger.json qua HTTP, không chỉ build.
 
-FE cần bỏ OwnerAlive/DeathCertificate khỏi form Owner; gửi File + Signature, BeneficiaryId chỉ để chọn allocation hiện có. Màn hình giấy chứng tử chuyển sang Executor sau khi hồ sơ Draft được tạo. Bỏ toàn bộ màn hình/api Staff. Các path tài sản và JWT/Google/OTP/2FA không đổi. Ví dụ request: [LegacyVault.http](../LegacyVault.http).
+FE cần bỏ OwnerAlive/DeathCertificate khỏi form Owner; gửi File + Signature, BeneficiaryId chỉ để chọn allocation hiện có. Màn hình giấy chứng tử chuyển sang Executor sau khi hồ sơ Draft được tạo. Bỏ toàn bộ màn hình/api Staff. Các path tài sản và JWT/Google/OTP/2FA không đổi. Ví dụ request: [DigitalVault.http](../DigitalVault.http).
 
 ## Kiểm chứng và giới hạn
 
 Kết quả bản cuối: build **0 lỗi/0 cảnh báo**, console harness **330 kiểm tra đạt**, `git diff --check` sạch. Lệnh thực tế dùng output riêng để tránh DLL bị API khác khóa:
 
 ```powershell
-dotnet build LegacyVault.sln --no-restore -p:OutDir=D:/SWP/Project/digital-vault-backend/.artifacts/executor-evidence/
-dotnet run --project LegacyVault.Tests --no-build --no-restore --property:OutDir=D:/SWP/Project/digital-vault-backend/.artifacts/executor-evidence/
+dotnet build DigitalVault.sln --no-restore -p:OutDir=D:/SWP/Project/digital-vault-backend/.artifacts/executor-evidence/
+dotnet run --project DigitalVault.Tests --no-build --no-restore --property:OutDir=D:/SWP/Project/digital-vault-backend/.artifacts/executor-evidence/
 ```
 
 Build .NET và console tests dùng SQLite relational cô lập, chứng thư test RSA và test doubles SMTP/Google. Test có SQL failure trigger và interleaving hai DbContext để kiểm tra rollback/optimistic concurrency; đây không phải kiểm chứng concurrency trên SQL Server thật hoặc stress test nhiều máy.
@@ -69,7 +69,7 @@ Google/SMTP thật, SQL Server thật, chứng thư production và dữ liệu S
 - API: `Controllers/VaultControllers.cs`, `Controllers/ManagementControllers.cs`.
 - BLL: `Services/VaultService.cs`, `Services/ManagementService.cs`, `Services/IdentityService.cs`, `DTOs/ManagementDtos.cs`, `Security/DocumentProtection.cs`, thêm `Security/HandoverEvidence.cs`; bỏ `DTOs/UploadDocumentInput.cs`.
 - DAL: `Repositories/WorkflowRepository.cs`; không sửa entities/context scaffold.
-- Tests: `LegacyVault.Tests/Program.cs`, `LegacyVault.Tests/JwtWorkflowTests.cs`.
+- Tests: `DigitalVault.Tests/Program.cs`, `DigitalVault.Tests/JwtWorkflowTests.cs`.
 - SQL: bỏ `database/ensure-staff-role.sql`; thêm `review-legacy-staff.sql`, `reassign-legacy-staff.sql`, chưa chạy.
-- Contract/mẫu: `LegacyVault.http`, `README.md`, `docs/API.md`, `Frontend-JWT-integration.md`, `Huong-dan-test-API-Swagger.md`, `Luong-chinh-dang-ky-tao-assets.md`, `Trang-thai-chuc-nang.md`, `Backend-JWT-handover.md`, `Entities-analysis.md`, `Backend-login.md`, `Google-login-Swagger.md` và báo cáo này.
+- Contract/mẫu: `DigitalVault.http`, `README.md`, `docs/API.md`, `Frontend-JWT-integration.md`, `Huong-dan-test-API-Swagger.md`, `Luong-chinh-dang-ky-tao-assets.md`, `Trang-thai-chuc-nang.md`, `Backend-JWT-handover.md`, `Entities-analysis.md`, `Backend-login.md`, `Google-login-Swagger.md` và báo cáo này.
 - Giữ nguyên file chưa commit của người dùng `docs/Danh-sach-API-da-lam.md`.

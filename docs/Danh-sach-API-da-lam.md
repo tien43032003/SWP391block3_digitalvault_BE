@@ -214,8 +214,8 @@ ChatHub SignalR cũng được map tại `/hubs/chat` để trao đổi realtime
 
 - Swagger Development: `https://localhost:7015/swagger`. API nghiệp vụ yêu cầu JWT Bearer; các callback OAuth/VNPay công khai nhưng tự xác minh dữ liệu/chữ ký.
 - Cấu hình SQL Server, SMTP, khóa mã hóa, chứng thư, Google OAuth và VNPay bằng User Secrets hoặc biến môi trường. Không commit credentials.
-- Test harness là ứng dụng console: `dotnet run --project LegacyVault.Tests`. Dùng `dotnet run`, không dùng `dotnet test`.
-- Build gần nhất sau khi gộp `main` và VNPay: `dotnet build LegacyVault.sln --no-restore` thành công; còn các cảnh báo compiler hiện có. Chưa chạy lại test harness trong lần cập nhật tài liệu này.
+- Test harness là ứng dụng console: `dotnet run --project DigitalVault.Tests`. Dùng `dotnet run`, không dùng `dotnet test`.
+- Build gần nhất sau khi gộp `main` và VNPay: `dotnet build DigitalVault.sln --no-restore` thành công; còn các cảnh báo compiler hiện có. Chưa chạy lại test harness trong lần cập nhật tài liệu này.
 - Các endpoint profile, admin, OTP đăng ký, refresh token, workflow, Beneficiary handover và VNPay đã có trong code hiện tại; các giới hạn tích hợp ngoài phụ thuộc cấu hình và dịch vụ thật.
 
 Tài liệu liên quan: [API tổng quan](API.md), [tích hợp Admin](Admin-API-Integration.md), [hồ sơ và đổi mật khẩu](User-Profile-and-ChangePassword-API.md), [hướng dẫn VNPay](VNPay.md), [hướng dẫn test toàn bộ API](Huong-dan-test-toan-bo-API.md).
