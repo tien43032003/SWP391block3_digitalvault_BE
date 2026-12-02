@@ -29,5 +29,5 @@ public partial class HandoverRequest
 
     public virtual ICollection<LegalVerification> LegalVerifications { get; set; } = new List<LegalVerification>();
 
-    public virtual Vault Vault { get; set; } = null!;
+    public virtual DigitalVault Vault { get; set; } = null!;
 }

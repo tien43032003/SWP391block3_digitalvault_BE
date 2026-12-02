@@ -15,6 +15,8 @@ public partial class User
 
     public string Status { get; set; } = null!;
 
+    public string? IdentityNumber { get; set; }
+
     public DateTime CreatedAt { get; set; }
 
     public DateTime UpdatedAt { get; set; }
@@ -31,7 +33,7 @@ public partial class User
 
     public virtual ICollection<DigitalSignature> DigitalSignatures { get; set; } = new List<DigitalSignature>();
 
-    public virtual ICollection<Vault> DigitalVaults { get; set; } = new List<Vault>();
+    public virtual ICollection<DigitalVault> DigitalVaults { get; set; } = new List<DigitalVault>();
 
     public virtual ICollection<ExecutorAssignment> ExecutorAssignments { get; set; } = new List<ExecutorAssignment>();
 

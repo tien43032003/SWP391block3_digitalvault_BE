@@ -17,5 +17,5 @@ public partial class ExecutorAssignment
 
     public virtual User Executor { get; set; } = null!;
 
-    public virtual Vault Vault { get; set; } = null!;
+    public virtual DigitalVault Vault { get; set; } = null!;
 }

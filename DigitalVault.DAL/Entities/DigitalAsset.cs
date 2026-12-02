@@ -27,5 +27,5 @@ public partial class DigitalAsset
 
     public virtual ICollection<EncryptionKey> EncryptionKeys { get; set; } = new List<EncryptionKey>();
 
-    public virtual Vault Vault { get; set; } = null!;
+    public virtual DigitalVault Vault { get; set; } = null!;
 }
