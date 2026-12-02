@@ -1,4 +1,8 @@
+using DigitalVault.API.Middleware;
+using DigitalVault.API.Services;
+using DigitalVault.API.Swagger;
 using DigitalVault.BLL;
+using DigitalVault.BLL.Interfaces;
 using DigitalVault.DAL;
 using Serilog;
 
@@ -10,12 +14,17 @@ builder.Host.UseSerilog((context, services, configuration) => configuration
     .ReadFrom.Services(services));
 
 // Đăng ký DI cho từng layer
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AddDataAccess(builder.Configuration);
 builder.Services.AddBusinessLogic();
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.OperationFilter<AddUserIdHeaderOperationFilter>();
+});
 
 // CORS: chỉ cho phép các origin khai báo trong Cors:AllowedOrigins (mặc định là FE dev)
 const string FrontendCorsPolicy = "Frontend";
@@ -30,6 +39,7 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseSerilogRequestLogging();
 
 if (app.Environment.IsDevelopment())
