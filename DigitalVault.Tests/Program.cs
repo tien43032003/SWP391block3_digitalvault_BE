@@ -29,6 +29,7 @@ var fileStoreRoot = Path.Combine(Path.GetTempPath(), "dv-store-" + Guid.NewGuid(
 try { await DocumentStoreContractTests.Run(Check, new DocumentStore(fileStoreRoot), "file store"); }
 finally { if (Directory.Exists(fileStoreRoot)) Directory.Delete(fileStoreRoot, true); }
 await DbDocumentStoreFailureTests.Run(Check);
+await SmtpOtpSenderTests.Run(Check);
 // Kiểm tra trên PostgreSQL thật (cần Docker hoặc DB riêng, xem PostgresIntegrationTests.cs); chạy riêng bằng cờ này
 if (args.Contains("--postgres")) { await PostgresIntegrationTests.Run(Check); Console.WriteLine($"{checks} checks passed."); return; }
 
