@@ -1,0 +1,44 @@
+# Render Blueprint cho DigitalVault.API. Các biến có `sync: false` là bí mật: nhập tay trên Render, KHÔNG ghi giá trị vào file này.
+services:
+  - type: web
+    name: digitalvault-api
+    runtime: docker
+    region: singapore
+    plan: free
+    # Truy vấn công khai có chạm database nên health check phản ánh cả kết nối Supabase
+    healthCheckPath: /api/payments/plans
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      # Chấp nhận mọi tên miền *.onrender.com; thêm tên miền riêng vào đây nếu có
+      - key: AllowedHosts
+        value: "*.onrender.com;localhost"
+      # Session pooler của Supabase (cổng 5432), dạng: Host=...pooler.supabase.com;Port=5432;Database=postgres;Username=postgres.<project-ref>;Password=...;SSL Mode=Require;Trust Server Certificate=true
+      - key: ConnectionStrings__DigitalVault
+        sync: false
+      # Chuỗi ngẫu nhiên dài từ 32 byte trở lên
+      - key: Jwt__SigningKey
+        sync: false
+      - key: Security__EncryptionKey
+        sync: false
+      # Mật khẩu admin ban đầu, tối thiểu 12 ký tự
+      - key: Admin__BootstrapPassword
+        sync: false
+      # Origin của FE trên Vercel, ví dụ https://ten-ban.vercel.app (không có dấu / ở cuối)
+      - key: Cors__Origins__0
+        sync: false
+      # Địa chỉ trang callback của FE sau khi đăng nhập Google
+      - key: Google__FrontendCallbackUrl
+        sync: false
+      - key: Google__ClientId
+        sync: false
+      - key: Google__ClientSecret
+        sync: false
+      - key: Mail__Host
+        sync: false
+      - key: Mail__Username
+        sync: false
+      - key: Mail__Password
+        sync: false
+      - key: Mail__From
+        sync: false
