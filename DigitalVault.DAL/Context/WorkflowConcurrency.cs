@@ -6,6 +6,9 @@ public partial class DigitalVaultDbContext
 {
     partial void OnModelCreatingPartial(ModelBuilder modelBuilder)
     {
+        // Thêm bảng STORED_DOCUMENTS trước để quy ước PostgreSQL áp dụng luôn cho cột CreatedAt của nó
+        ConfigureStoredDocuments(modelBuilder);
+        ApplyPostgresConventions(modelBuilder);
         modelBuilder.Entity<RefreshToken>().Property(x => x.IsRevoked).IsConcurrencyToken();
         modelBuilder.Entity<HandoverRequest>().Property(x => x.Status).IsConcurrencyToken();
         modelBuilder.Entity<DigitalAsset>().Property(x => x.UpdatedAt).IsConcurrencyToken();

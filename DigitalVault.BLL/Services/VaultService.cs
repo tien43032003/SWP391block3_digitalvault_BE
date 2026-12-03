@@ -1,4 +1,3 @@
-using Azure;
 using DigitalVault.BLL.DTOs;
 using DigitalVault.BLL.Extensions;
 using DigitalVault.BLL.Security;

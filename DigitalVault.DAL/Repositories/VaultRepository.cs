@@ -1,7 +1,6 @@
 using DigitalVault.DAL.Context;
 using DigitalVault.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Data.SqlClient;
 using System.Data;
 using DigitalVaultEntity = global::DigitalVault.DAL.Entities.DigitalVault;
 
@@ -121,14 +120,14 @@ public sealed class VaultRepository(DigitalVaultDbContext db) : IVaultRepository
     public async Task Register(User user, string defaultRole, CancellationToken ct)
     {
         // The scaffold maps User.Roles to USER_ROLES and User.Authentications to AUTHENTICATIONS.
-        // Lock the SQL Server role range so simultaneous first registrations cannot create duplicate roles.
+        // Lock the role row on PostgreSQL (FOR UPDATE) so simultaneous registrations cannot create duplicate roles.
         for (var attempt = 0; ; attempt++)
         {
             try
             {
                 await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-                var role = db.Database.IsSqlServer()
-                    ? await db.Roles.FromSqlInterpolated($"SELECT [RoleId], [RoleName] FROM [ROLES] WITH (UPDLOCK, HOLDLOCK) WHERE [RoleName] = {defaultRole}").SingleOrDefaultAsync(ct)
+                var role = db.Database.IsNpgsql()
+                    ? await db.Roles.FromSqlInterpolated($"""SELECT "RoleId", "RoleName" FROM "ROLES" WHERE "RoleName" = {defaultRole} FOR UPDATE""").SingleOrDefaultAsync(ct)
                     : await Role(defaultRole, ct);
                 role ??= new Role { RoleName = defaultRole };
                 user.Roles.Clear();
@@ -152,12 +151,8 @@ public sealed class VaultRepository(DigitalVaultDbContext db) : IVaultRepository
                 await transaction.CommitAsync(ct);
                 return;
             }
-            catch (DbUpdateException ex) when (attempt < 2 && ex.InnerException is SqlException { Number: 1205 })
-            {
-                ResetRegistrationForRetry(user);
-                await Task.Delay(TimeSpan.FromMilliseconds(50 * (attempt + 1)), ct);
-            }
-            catch (SqlException ex) when (attempt < 2 && ex.Number == 1205)
+            // Deadlock hoặc xung đột serializable của PostgreSQL (kể cả khi lỗi xảy ra lúc commit) thì thử lại
+            catch (Exception ex) when (attempt < 2 && DbErrors.IsRetryableConflict(ex))
             {
                 ResetRegistrationForRetry(user);
                 await Task.Delay(TimeSpan.FromMilliseconds(50 * (attempt + 1)), ct);
@@ -199,7 +194,7 @@ public sealed class VaultRepository(DigitalVaultDbContext db) : IVaultRepository
     {
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { throw new RepositoryConflictException(); }
-        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 }) { throw new RepositoryDuplicateException(); }
+        catch (DbUpdateException ex) when (DbErrors.IsUniqueViolation(ex)) { throw new RepositoryDuplicateException(); }
     }
 }
 

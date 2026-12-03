@@ -75,10 +75,13 @@ public sealed class WorkflowRepository(DigitalVaultDbContext db) : IWorkflowRepo
 
     public async Task<DateTime> ConfirmLife(int ownerId, DateTime now, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-        // Serialize clicks for the same Owner, including first-row creation on SQL Server.
-        if (db.Database.IsSqlServer())
-            _ = await db.Users.FromSqlInterpolated($"SELECT * FROM [USERS] WITH (UPDLOCK, HOLDLOCK) WHERE [UserId] = {ownerId}").SingleAsync(ct);
+        // PostgreSQL: khoá dòng USERS (FOR UPDATE) ở READ COMMITTED để các lần bấm của cùng một Owner chạy tuần tự và
+        // câu truy vấn sau khi có khoá thấy dữ liệu mới nhất. Serializable sẽ báo lỗi 40001 thay vì chờ.
+        var isolation = db.Database.IsNpgsql() ? IsolationLevel.ReadCommitted : IsolationLevel.Serializable;
+        await using var transaction = await db.Database.BeginTransactionAsync(isolation, ct);
+        // Serialize clicks for the same Owner by locking the user row (FOR UPDATE) on PostgreSQL.
+        if (db.Database.IsNpgsql())
+            _ = await db.Users.FromSqlInterpolated($"""SELECT * FROM "USERS" WHERE "UserId" = {ownerId} FOR UPDATE""").SingleAsync(ct);
         var proof = await db.ProofOfLives.Where(p => p.UserId == ownerId)
             .OrderByDescending(p => p.LastPingAt).ThenByDescending(p => p.CheckId).FirstOrDefaultAsync(ct);
         if (proof is null)

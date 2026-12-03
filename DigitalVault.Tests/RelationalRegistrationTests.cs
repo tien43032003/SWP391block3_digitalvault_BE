@@ -12,7 +12,7 @@ internal static class RelationalRegistrationTests
     public static async Task Run(Action<bool, string> check)
     {
         using (var modelContext = new DigitalVaultDbContext(new DbContextOptionsBuilder<DigitalVaultDbContext>()
-            .UseSqlServer("Server=localhost;Database=MetadataOnly;Integrated Security=True;Encrypt=True").Options))
+            .UseNpgsql("Host=localhost;Database=MetadataOnly;Username=metadata;Password=metadata").Options))
         {
             var model = modelContext.Model;
             var user = model.FindEntityType(typeof(User))!;

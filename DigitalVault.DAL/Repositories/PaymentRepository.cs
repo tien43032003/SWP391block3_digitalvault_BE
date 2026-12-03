@@ -467,7 +467,22 @@ public sealed class PaymentRepository(DigitalVaultDbContext db) : IPaymentReposi
         db.PaymentTransactions.Include(x => x.Subscription).ThenInclude(x => x!.Plan)
             .SingleOrDefaultAsync(x => x.TransactionCode == transactionCode, ct);
 
+    // PostgreSQL báo lỗi 40001 khi hai callback của cổng thanh toán (return và IPN) chạy cùng lúc ở mức Serializable.
+    // Giao dịch bị huỷ nên thử lại: lần sau sẽ thấy trạng thái đã chốt và trả về true (đã xử lý)
     public async Task<bool> ApplyGatewayResult(string transactionCode, bool success, CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try { return await ApplyGatewayResultOnce(transactionCode, success, ct); }
+            catch (Exception ex) when (attempt < 4 && DbErrors.IsRetryableConflict(ex))
+            {
+                db.ChangeTracker.Clear();
+                await Task.Delay(TimeSpan.FromMilliseconds(50 * (attempt + 1)), ct);
+            }
+        }
+    }
+
+    private async Task<bool> ApplyGatewayResultOnce(string transactionCode, bool success, CancellationToken ct)
     {
         await using var dbTransaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var payment = await db.PaymentTransactions.Include(x => x.Subscription).ThenInclude(x => x!.Plan)
