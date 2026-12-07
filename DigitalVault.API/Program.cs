@@ -1,4 +1,5 @@
 using DigitalVault.BLL;
+using DigitalVault.BLL.Configuration;
 using DigitalVault.DAL;
 using Serilog;
 
@@ -11,7 +12,8 @@ builder.Host.UseSerilog((context, services, configuration) => configuration
 
 // Đăng ký DI cho từng layer
 builder.Services.AddDataAccess(builder.Configuration);
-builder.Services.AddBusinessLogic();
+builder.Services.AddBusinessLogic(
+    builder.Configuration.GetSection(VnPayOptions.SectionName).Get<VnPayOptions>() ?? new VnPayOptions());
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
