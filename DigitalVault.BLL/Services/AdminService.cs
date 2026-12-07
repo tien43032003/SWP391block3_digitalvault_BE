@@ -364,21 +364,23 @@ public sealed class AdminService(IVaultRepository repository)
         if (!string.IsNullOrWhiteSpace(search))
         {
             var keyword = search.Trim();
+            // PostgreSQL phân biệt hoa thường (SQL Server thì không): hạ chữ thường cả hai vế để kết quả tìm kiếm giữ nguyên
+            var keywordLower = keyword.ToLowerInvariant();
             var idCandidate = keyword.TrimStart('#');
             if (int.TryParse(idCandidate, out var parsedId) && parsedId > 0)
             {
                 query = query.Where(u =>
                     u.UserId == parsedId ||
-                    u.FullName.Contains(keyword) ||
-                    u.Email.Contains(keyword) ||
-                    (u.Phone != null && u.Phone.Contains(keyword)));
+                    u.FullName.ToLower().Contains(keywordLower) ||
+                    u.Email.ToLower().Contains(keywordLower) ||
+                    (u.Phone != null && u.Phone.ToLower().Contains(keywordLower)));
             }
             else
             {
                 query = query.Where(u =>
-                    u.FullName.Contains(keyword) ||
-                    u.Email.Contains(keyword) ||
-                    (u.Phone != null && u.Phone.Contains(keyword)));
+                    u.FullName.ToLower().Contains(keywordLower) ||
+                    u.Email.ToLower().Contains(keywordLower) ||
+                    (u.Phone != null && u.Phone.ToLower().Contains(keywordLower)));
             }
         }
 

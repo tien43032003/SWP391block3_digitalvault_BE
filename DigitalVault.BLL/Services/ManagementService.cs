@@ -16,9 +16,9 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     {
         var vault = await Owned(user, vaultId, ct);
         var active = vault.ExecutorAssignments.Where(Assigned).ToArray();
-        if (active.Length > 1) throw new WorkflowException(409, "Multiple active Executor assignments require correction.");
+        if (active.Length > 1) throw new WorkflowException(409, "Kho đang có nhiều người thi hành cùng hiệu lực, cần quản trị viên chỉnh lại.");
         var assignment = active.SingleOrDefault() ?? vault.ExecutorAssignments.OrderByDescending(a => a.AssignedAt).ThenByDescending(a => a.ExecutorAssignmentId).FirstOrDefault()
-            ?? throw new WorkflowException(404, "Executor assignment not found.");
+            ?? throw new WorkflowException(404, "Không tìm thấy phân công người thi hành.");
         return new(vaultId, assignment.ExecutorId, assignment.Executor.FullName, assignment.Status, DateTime.SpecifyKind(assignment.AssignedAt, DateTimeKind.Utc));
     }
 
@@ -27,13 +27,13 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         var vault = await Owned(user, vaultId, ct);
         await HandoverEvidence.EnsureOwnerNotDeceased(user, workflow, store, protection, ct);
         if (vault.Status != "Active" || vault.HandoverRequests.Any(r => r.Status is not ("Pending_Executor" or "Cancelled" or "Declined")))
-            throw new WorkflowException(409, "Executor cannot be revoked after handover acceptance or processing.");
+            throw new WorkflowException(409, "Không thể thu hồi người thi hành khi hồ sơ bàn giao đã được nhận hoặc đang xử lý.");
         var active = vault.ExecutorAssignments.Where(Assigned).ToArray();
-        if (active.Length == 0) throw new WorkflowException(404, "Active Executor assignment not found.");
-        if (active.Length > 1) throw new WorkflowException(409, "Multiple active Executor assignments require correction.");
+        if (active.Length == 0) throw new WorkflowException(404, "Kho chưa có người thi hành đang hiệu lực.");
+        if (active.Length > 1) throw new WorkflowException(409, "Kho đang có nhiều người thi hành cùng hiệu lực, cần quản trị viên chỉnh lại.");
         foreach (var request in vault.HandoverRequests.Where(r => r.Status == "Pending_Executor"))
         {
-            var graph = await workflow.RequestGraph(request.RequestId, ct) ?? throw new WorkflowException(404, "Request not found.");
+            var graph = await workflow.RequestGraph(request.RequestId, ct) ?? throw new WorkflowException(404, "Không tìm thấy hồ sơ.");
             graph.Status = "Cancelled";
             foreach (var item in graph.HandoverCases) item.Status = "Cancelled";
             Audit(user, "CancelHandover", "HandoverRequest", graph.RequestId);
@@ -80,22 +80,22 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     public async Task<ExecutorDetailDto> OwnerExecutorDetail(int user, int executorId, int? vaultId, CancellationToken ct)
     {
         await Require(user, ct, VaultService.OwnerRole);
-        if (executorId <= 0 || vaultId is <= 0) throw new WorkflowException(400, "Executor and vault IDs must be positive.");
+        if (executorId <= 0 || vaultId is <= 0) throw new WorkflowException(400, "Mã người thi hành và mã kho phải là số dương.");
         var vault = vaultId is null ? null : await Owned(user, vaultId.Value, ct);
         var executor = await repository.User(executorId, ct);
         if (executor is null || executor.UserId == user || executor.Status != "Active" ||
             !executor.Roles.Any(r => r.RoleName == VaultService.ExecutorRole) || executor.Authentications.Any(a => a.LockedUntil > DateTime.UtcNow) ||
             (vault is not null && vault.DigitalAssets.Any(a => a.BeneficiaryAssignments.Any(b => b.Status == "Active" && b.BeneficiaryId == executorId))) ||
             await HandoverEvidence.IsUserDeceased(executorId, workflow, store, protection, ct))
-            throw new WorkflowException(404, "Eligible Executor not found.");
+            throw new WorkflowException(404, "Không tìm thấy người thi hành đủ điều kiện.");
         return new(executor.UserId, executor.FullName, VaultService.ExecutorRole, executor.Status, DateTime.SpecifyKind(executor.CreatedAt, DateTimeKind.Utc));
     }
 
     public async Task<HandoverDto> AcceptRequest(int user, int id, CancellationToken ct)
     {
         var request = await OperatorRequest(user, id, ct);
-        if (request.Status != "Pending_Executor") throw new WorkflowException(409, "Only an awaiting Executor request can be accepted.");
-        if (request.Vault.Status != "Active") throw new WorkflowException(409, "Vault is not active.");
+        if (request.Status != "Pending_Executor") throw new WorkflowException(409, "Chỉ nhận được hồ sơ đang chờ người thi hành.");
+        if (request.Vault.Status != "Active") throw new WorkflowException(409, "Kho không còn hoạt động.");
         Ready(request.Vault);
         request.Status = "Draft"; Touch(request.Vault);
         Audit(user, "AcceptHandover", "HandoverRequest", id);
@@ -106,9 +106,9 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     public async Task<HandoverDto> DeclineRequest(int user, int id, DeclineHandoverInput input, CancellationToken ct)
     {
         Validate(input);
-        if (string.IsNullOrWhiteSpace(input.Reason)) throw new WorkflowException(400, "Decline reason is required.");
+        if (string.IsNullOrWhiteSpace(input.Reason)) throw new WorkflowException(400, "Cần nhập lý do từ chối.");
         var request = await OperatorRequest(user, id, ct);
-        if (request.Status != "Pending_Executor") throw new WorkflowException(409, "Only an awaiting Executor request can be declined.");
+        if (request.Status != "Pending_Executor") throw new WorkflowException(409, "Chỉ từ chối được hồ sơ đang chờ người thi hành.");
         request.Status = "Declined";
         foreach (var item in request.HandoverCases) item.Status = "Cancelled";
         foreach (var assignment in request.Vault.ExecutorAssignments.Where(a => a.ExecutorId == user && Assigned(a))) assignment.Status = "Revoked";
@@ -122,7 +122,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     {
         await Require(user, ct, VaultService.OwnerRole);
         Paging(page, size);
-        if (search?.Length > 100 || vaultId is <= 0) throw new WorkflowException(400, "search must be at most 100 characters; vaultId must be positive.");
+        if (search?.Length > 100 || vaultId is <= 0) throw new WorkflowException(400, "Từ khoá tối đa 100 ký tự và mã kho phải là số dương.");
         if (vaultId is not null) _ = await Owned(user, vaultId.Value, ct);
         search = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
         var rows = await workflow.ExecutorOptions(user, vaultId, search, page, size, DateTime.UtcNow, ct);
@@ -192,14 +192,14 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     {
         await Require(user, ct, VaultService.OwnerRole);
         if (await workflow.HasOwnerDeathRecord(user, ct))
-            throw new WorkflowException(409, "A death report or legally confirmed handover exists. Resolve the conflicting report before confirming alive.");
+            throw new WorkflowException(409, "Đã có hồ sơ báo tử hoặc hồ sơ bàn giao được xác nhận pháp lý. Cần giải quyết hồ sơ đó trước khi xác nhận còn sống.");
         foreach (var verified in await workflow.ApprovedOwnerRequests(user, ct))
             if (string.Equals(verified.RequestType, "DeadManSwitch", StringComparison.OrdinalIgnoreCase) ||
                 await HandoverEvidence.FindDeathCertificate(verified, store, protection, ct) is not null)
-                throw new WorkflowException(409, "A legally confirmed handover exists. Resolve the conflicting legal record before confirming alive.");
+                throw new WorkflowException(409, "Đã có hồ sơ bàn giao được xác nhận pháp lý. Cần giải quyết hồ sơ đó trước khi xác nhận còn sống.");
         foreach (var request in await workflow.OwnerDeathReports(user, ct))
             if (await HandoverEvidence.FindDeathCertificate(request, store, protection, ct) is not null)
-                throw new WorkflowException(409, "A death report or legally confirmed handover exists. Resolve the conflicting report before confirming alive.");
+                throw new WorkflowException(409, "Đã có hồ sơ báo tử hoặc hồ sơ bàn giao được xác nhận pháp lý. Cần giải quyết hồ sơ đó trước khi xác nhận còn sống.");
 
         var now = await workflow.ConfirmLife(user, DateTime.UtcNow, ct);
         return new(user, DateTime.SpecifyKind(now, DateTimeKind.Utc));
@@ -214,7 +214,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     public async Task<PageDto<HandoverOverviewDto>> ExecutorOverview(int user, int page, int size, string? status, int? ownerId, bool assignedOnly, CancellationToken ct)
     {
         await Require(user, ct, VaultService.ExecutorRole); Paging(page, size); ValidateStatus(status);
-        if (ownerId is <= 0) throw new WorkflowException(400, "ownerId must be positive.");
+        if (ownerId is <= 0) throw new WorkflowException(400, "Mã chủ sở hữu phải là số dương.");
         var rows = await workflow.Overview(user, page, size, status, ownerId, assignedOnly, ct);
         return new(page, size, rows.Select(r => new HandoverOverviewDto(r.RequestId, r.VaultId, r.VaultName,
             new(r.OwnerId, r.OwnerName), r.ExecutorId, r.ExecutorName, r.RequestType, r.Status, r.InitiatedAt,
@@ -226,7 +226,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         await Require(admin, ct, VaultService.AdminRole);
         Paging(page, size);
         ValidateStatus(status);
-        if (ownerId is <= 0) throw new WorkflowException(400, "ownerId must be positive.");
+        if (ownerId is <= 0) throw new WorkflowException(400, "Mã chủ sở hữu phải là số dương.");
         var result = await workflow.AdminHandovers(page, size, status, ownerId, ct);
         var items = result.Items.Select(r => new AdminHandoverItemDto(r.RequestId, r.VaultId, r.VaultName,
             new(r.OwnerId, r.OwnerName), r.ExecutorId, r.ExecutorName, r.RequestType, r.Status,
@@ -239,7 +239,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     private static void ValidateStatus(string? status)
     {
         if (status is not null && status is not ("Pending_Executor" or "Declined" or "Draft" or "Cancelled" or "Pending_Legal" or "Additional_Info" or "Rejected" or "Approved" or "In_Progress" or "Completed"))
-            throw new WorkflowException(400, "Unknown handover status filter.");
+            throw new WorkflowException(400, "Trạng thái hồ sơ dùng để lọc không hợp lệ.");
     }
     public async Task<PageDto<ExecutorAssignmentDto>> ExecutorAssignments(int user, int page, int size, CancellationToken ct)
     {
@@ -252,36 +252,36 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     }
     private static void Validate(object input)
     {
-        if (!Validator.TryValidateObject(input, new ValidationContext(input), new List<ValidationResult>(), true)) throw new WorkflowException(400, "Invalid input.");
+        if (!Validator.TryValidateObject(input, new ValidationContext(input), new List<ValidationResult>(), true)) throw new WorkflowException(400, "Thông tin nhập không hợp lệ.");
     }
     private async Task<User> Require(int userId, CancellationToken ct, params string[] roles)
     {
         var user = await repository.User(userId, ct);
         if (user is null || user.Status != "Active" || user.Authentications.Any(a => a.LockedUntil > DateTime.UtcNow) || !user.Roles.Any(r => roles.Contains(r.RoleName)))
-            throw new WorkflowException(403, "Required active role is missing.");
+            throw new WorkflowException(403, "Tài khoản không có vai trò cần thiết để thực hiện thao tác này.");
         return user;
     }
     private async Task<VaultEntity> Owned(int user, int id, CancellationToken ct)
     {
         await Require(user, ct, VaultService.OwnerRole);
         var v = await workflow.VaultGraph(id, ct);
-        return v is not null && v.OwnerId == user ? v : throw new WorkflowException(404, "Vault not found.");
+        return v is not null && v.OwnerId == user ? v : throw new WorkflowException(404, "Không tìm thấy kho.");
     }
     private async Task<DigitalAsset> Asset(int user, int id, CancellationToken ct)
     {
         await Require(user, ct, VaultService.OwnerRole);
         var a = await workflow.AssetGraph(id, ct);
-        return a is not null && a.Vault.OwnerId == user ? a : throw new WorkflowException(404, "Asset not found.");
+        return a is not null && a.Vault.OwnerId == user ? a : throw new WorkflowException(404, "Không tìm thấy tài sản.");
     }
     private static void Mutable(VaultEntity v)
     {
         if (v.Status != "Active" || v.HandoverRequests.Any(r => r.Status != "Cancelled" && r.Status != "Declined"))
-            throw new WorkflowException(409, "Vault is inactive or has a protected handover record.");
+            throw new WorkflowException(409, "Kho đã đóng hoặc đang có hồ sơ bàn giao nên không thể thay đổi.");
     }
     private static void Active(DigitalAsset a)
     {
         Mutable(a.Vault);
-        if (a.Status != "Active") throw new WorkflowException(409, "Asset is inactive.");
+        if (a.Status != "Active") throw new WorkflowException(409, "Tài sản không còn hoạt động.");
     }
     private static void Touch(VaultEntity v) => v.UpdatedAt = RecordVersion.Next(v.UpdatedAt);
     private void Audit(int user, string action, string type, int id) => repository.Add(new AuditLog { UserId = user, Action = action, EntityType = type, EntityId = id, Result = "Success", Timestamp = DateTime.UtcNow });
@@ -332,17 +332,17 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         var a = await Asset(user, id, ct);
         await HandoverEvidence.EnsureOwnerNotDeceased(user, workflow, store, protection, ct);
         Active(a);
-        var b = a.BeneficiaryAssignments.SingleOrDefault(x => x.AssignmentId == assignmentId) ?? throw new WorkflowException(404, "Assignment not found.");
-        if (b.Status != "Active") throw new WorkflowException(409, "Assignment is not active.");
+        var b = a.BeneficiaryAssignments.SingleOrDefault(x => x.AssignmentId == assignmentId) ?? throw new WorkflowException(404, "Không tìm thấy phân bổ.");
+        if (b.Status != "Active") throw new WorkflowException(409, "Phân bổ này không còn hiệu lực.");
         if (input is not null)
         {
             Validate(input);
             var recipient = await repository.User(b.BeneficiaryId, ct);
             if (recipient is null || recipient.Status != "Active" || recipient.UserId == user ||
                 await HandoverEvidence.IsUserDeceased(b.BeneficiaryId, workflow, store, protection, ct))
-                throw new WorkflowException(409, "Recipient unavailable.");
-            if (decimal.Round(input.Allocation, 2) != input.Allocation) throw new WorkflowException(400, "Allocation precision exceeds two decimals.");
-            if (a.BeneficiaryAssignments.Where(x => x.Status == "Active" && x.AssignmentId != assignmentId).Sum(x => x.Allocation) + input.Allocation > 100) throw new WorkflowException(409, "Allocation total exceeds 100 percent.");
+                throw new WorkflowException(409, "Tài khoản người nhận hiện không sử dụng được.");
+            if (decimal.Round(input.Allocation, 2) != input.Allocation) throw new WorkflowException(400, "Tỷ lệ chỉ được tối đa hai chữ số thập phân.");
+            if (a.BeneficiaryAssignments.Where(x => x.Status == "Active" && x.AssignmentId != assignmentId).Sum(x => x.Allocation) + input.Allocation > 100) throw new WorkflowException(409, "Tổng tỷ lệ phân bổ vượt quá 100%.");
             b.Allocation = input.Allocation;
         }
         else b.Status = "Revoked";
@@ -361,7 +361,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     public async Task<DocumentContent> OwnerDocument(int user, int asset, int document, CancellationToken ct)
     {
         var a = await Asset(user, asset, ct);
-        var d = a.AssetDocuments.SingleOrDefault(d => d.DocumentId == document && d.Status != "Revoked") ?? throw new WorkflowException(404, "Document not found.");
+        var d = a.AssetDocuments.SingleOrDefault(d => d.DocumentId == document && d.Status != "Revoked") ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ.");
         return await Read(d.StoragePath, ct);
     }
     public async Task RevokeDocument(int user, int asset, int document, CancellationToken ct)
@@ -369,8 +369,8 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         var a = await Asset(user, asset, ct);
         await HandoverEvidence.EnsureOwnerNotDeceased(user, workflow, store, protection, ct);
         Active(a);
-        var d = a.AssetDocuments.SingleOrDefault(d => d.DocumentId == document) ?? throw new WorkflowException(404, "Document not found.");
-        if (d.Status == "Revoked") throw new WorkflowException(409, "Document already revoked.");
+        var d = a.AssetDocuments.SingleOrDefault(d => d.DocumentId == document) ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ.");
+        if (d.Status == "Revoked") throw new WorkflowException(409, "Giấy tờ đã được thu hồi trước đó.");
         d.Status = "Revoked"; a.UpdatedAt = RecordVersion.Next(a.UpdatedAt); Touch(a.Vault);
         Audit(user, "RevokeDocument", "AssetDocument", document); await repository.Save(ct);
     }
@@ -388,7 +388,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         await HandoverEvidence.EnsureOwnerNotDeceased(user, workflow, store, protection, ct);
         Mutable(v);
         await Require(input.ExecutorId, ct, VaultService.ExecutorRole);
-        if (input.ExecutorId == user || v.DigitalAssets.Any(a => a.BeneficiaryAssignments.Any(b => b.Status == "Active" && b.BeneficiaryId == input.ExecutorId))) throw new WorkflowException(400, "Executor must be independent.");
+        if (input.ExecutorId == user || v.DigitalAssets.Any(a => a.BeneficiaryAssignments.Any(b => b.Status == "Active" && b.BeneficiaryId == input.ExecutorId))) throw new WorkflowException(400, "Người thi hành không được là chủ sở hữu hoặc người thụ hưởng.");
         if (await HandoverEvidence.IsUserDeceased(input.ExecutorId, workflow, store, protection, ct))
             throw new WorkflowException(409, "Tài khoản Người thi hành đã có hồ sơ báo tử kèm giấy chứng tử, không thể chỉ định.");
         foreach (var a in v.ExecutorAssignments.Where(Assigned)) a.Status = "Revoked";
@@ -399,9 +399,18 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     private static void Ready(VaultEntity v)
     {
         var assets = v.DigitalAssets.Where(a => a.Status == "Active").ToArray();
-        if (assets.Length == 0 || assets.Any(a => a.BeneficiaryAssignments.Where(b => b.Status == "Active").Sum(b => b.Allocation) != 100 || !a.AssetDocuments.Any(d => d.Status == "Active")))
-            throw new WorkflowException(409, "Every active asset needs documents and exactly 100 percent active allocation.");
-        if (assets.Any(a => a.BeneficiaryAssignments.Any(b => b.Status == "Active" && b.Beneficiary.Status != "Active"))) throw new WorkflowException(409, "Beneficiary unavailable.");
+        if (assets.Length == 0) throw new WorkflowException(409, "Kho chưa có tài sản nào đang hoạt động.");
+        var missing = new List<string>();
+        foreach (var a in assets)
+        {
+            var reasons = new List<string>();
+            if (!a.AssetDocuments.Any(d => d.Status == "Active")) reasons.Add("thiếu giấy tờ");
+            var allocated = a.BeneficiaryAssignments.Where(b => b.Status == "Active").Sum(b => b.Allocation);
+            if (allocated != 100) reasons.Add($"mới phân bổ {allocated.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}% / 100%");
+            if (reasons.Count > 0) missing.Add($"\"{a.AssetName}\" {string.Join(", ", reasons)}");
+        }
+        if (missing.Count > 0) throw new WorkflowException(409, $"Chưa lập được hồ sơ: {string.Join("; ", missing)}.");
+        if (assets.Any(a => a.BeneficiaryAssignments.Any(b => b.Status == "Active" && b.Beneficiary.Status != "Active"))) throw new WorkflowException(409, "Có người thụ hưởng đang bị khoá hoặc ngừng hoạt động.");
     }
     private HandoverRequest NewRequest(int actor, VaultEntity v, int executor, string requestType = "Inheritance")
     {
@@ -419,37 +428,37 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         await HandoverEvidence.EnsureOwnerNotDeceased(user, workflow, store, protection, ct);
         Mutable(v); Ready(v);
         var existing = v.ExecutorAssignments.Where(Assigned).ToArray();
-        if (existing.Length > 1) throw new WorkflowException(409, "Multiple active executors require administrative correction.");
+        if (existing.Length > 1) throw new WorkflowException(409, "Kho đang có nhiều người thi hành cùng hiệu lực, cần quản trị viên chỉnh lại.");
         int executor;
         if (existing.Length == 1) { executor = existing[0].ExecutorId; await Require(executor, ct, VaultService.ExecutorRole); }
         else
         {
             var candidates = (await repository.UsersByRole(VaultService.ExecutorRole, ct)).Where(u => u.Status == "Active" && u.Roles.Any(r => r.RoleName == VaultService.ExecutorRole) && !u.Authentications.Any(a => a.LockedUntil > DateTime.UtcNow) && u.UserId != user && !v.DigitalAssets.Any(a => a.BeneficiaryAssignments.Any(b => b.Status == "Active" && b.BeneficiaryId == u.UserId))).ToArray();
-            if (candidates.Length == 0) throw new WorkflowException(503, "No independent active Executor is available. Provision an eligible Executor before retrying.");
+            if (candidates.Length == 0) throw new WorkflowException(503, "Hiện chưa có người thi hành phù hợp. Cần tạo tài khoản người thi hành không trùng với chủ sở hữu và người thụ hưởng rồi thử lại.");
             executor = candidates[System.Security.Cryptography.RandomNumberGenerator.GetInt32(candidates.Length)].UserId;
             await Require(executor, ct, VaultService.ExecutorRole);
             repository.Add(new ExecutorAssignment { VaultId = vault, ExecutorId = executor, Status = "AutoAssigned", AssignedAt = DateTime.UtcNow });
             Audit(user, "AutoAssignExecutor", "DigitalVault", vault);
         }
         if (executor == v.OwnerId || v.DigitalAssets.Any(a => a.BeneficiaryAssignments.Any(b => b.Status == "Active" && b.BeneficiaryId == executor)))
-            throw new WorkflowException(409, "Assigned Executor must be independent of the owner and beneficiaries.");
+            throw new WorkflowException(409, "Người thi hành được chỉ định không được là chủ sở hữu hoặc người thụ hưởng.");
         var r = NewRequest(user, v, executor, requestType); r.Executor = await Require(executor, ct, VaultService.ExecutorRole);
         await repository.Save(ct); return Map(r);
     }
     public async Task<HandoverDto> CreateAssignedRequest(int user, int vault, CancellationToken ct)
     {
         await Require(user, ct, VaultService.ExecutorRole);
-        var v = await workflow.VaultGraph(vault, ct) ?? throw new WorkflowException(404, "Assigned vault not found.");
+        var v = await workflow.VaultGraph(vault, ct) ?? throw new WorkflowException(404, "Không tìm thấy kho được phân công.");
         var assignments = v.ExecutorAssignments.Where(Assigned).ToArray();
-        if (assignments.Length != 1 || assignments[0].ExecutorId != user) throw new WorkflowException(404, "Assigned vault not found.");
+        if (assignments.Length != 1 || assignments[0].ExecutorId != user) throw new WorkflowException(404, "Không tìm thấy kho được phân công.");
         if (v.OwnerId == user || v.DigitalAssets.Any(a => a.BeneficiaryAssignments.Any(b => b.Status == "Active" && b.BeneficiaryId == user)))
-            throw new WorkflowException(403, "Executor must be independent.");
+            throw new WorkflowException(403, "Người thi hành không được là chủ sở hữu hoặc người thụ hưởng.");
         Mutable(v); Ready(v);
         var request = NewRequest(user, v, user, "DeadManSwitch"); request.Status = "Draft";
         Audit(user, "AcceptHandover", "DigitalVault", vault);
         await repository.Save(ct); return Map(request);
     }
-    public static void Paging(int page, int size) { if (page < 1 || page > 100000 || size is < 1 or > 100) throw new WorkflowException(400, "page >= 1; pageSize must be 1-100."); }
+    public static void Paging(int page, int size) { if (page < 1 || page > 100000 || size is < 1 or > 100) throw new WorkflowException(400, "Số trang phải từ 1 và mỗi trang từ 1 đến 100 mục."); }
     public async Task<PageDto<HandoverDto>> Requests(int user, string kind, int page, int size, string? status, CancellationToken ct)
     {
         await Require(user, ct, kind == "Operator" ? new[] { VaultService.ExecutorRole } : new[] { kind }); Paging(page, size);
@@ -461,8 +470,8 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     {
         await Require(user, ct, VaultService.ExecutorRole);
         var r = await workflow.RequestGraph(id, ct);
-        if (r is null || r.ExecutorId != user || !r.Vault.ExecutorAssignments.Any(a => a.ExecutorId == user && (Assigned(a) || r.Status == "Declined"))) throw new WorkflowException(404, "Assigned request not found.");
-        if (r.Vault.OwnerId == user || r.HandoverCases.Any(c => c.Assignment.BeneficiaryId == user)) throw new WorkflowException(403, "Executor must be independent.");
+        if (r is null || r.ExecutorId != user || !r.Vault.ExecutorAssignments.Any(a => a.ExecutorId == user && (Assigned(a) || r.Status == "Declined"))) throw new WorkflowException(404, "Không tìm thấy hồ sơ được phân công.");
+        if (r.Vault.OwnerId == user || r.HandoverCases.Any(c => c.Assignment.BeneficiaryId == user)) throw new WorkflowException(403, "Người thi hành không được là chủ sở hữu hoặc người thụ hưởng.");
         return r;
     }
     public async Task<OwnerLifeStatusDto> ExecutorOwnerStatus(int user, int id, CancellationToken ct) => await OwnerStatus(await OperatorRequest(user, id, ct), ct);
@@ -520,7 +529,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     {
         await Require(user, ct, VaultService.OwnerRole);
         var r = await workflow.RequestGraph(id, ct);
-        if (r is null || r.Vault.OwnerId != user) throw new WorkflowException(404, "Request not found.");
+        if (r is null || r.Vault.OwnerId != user) throw new WorkflowException(404, "Không tìm thấy hồ sơ.");
         return (await OwnerHandoverDetails(user, new[] { r }, ct))[0];
     }
     public async Task Cancel(int user, int id, CancellationToken ct)
@@ -528,17 +537,17 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         await OwnerRequest(user, id, ct);
         await HandoverEvidence.EnsureOwnerNotDeceased(user, workflow, store, protection, ct);
         var r = (await workflow.RequestGraph(id, ct))!;
-        if (r.Status is not ("Pending_Executor" or "Draft" or "Rejected")) throw new WorkflowException(409, "Only awaiting Executor, draft or rejected requests can be cancelled.");
+        if (r.Status is not ("Pending_Executor" or "Draft" or "Rejected")) throw new WorkflowException(409, "Chỉ huỷ được hồ sơ đang chờ người thi hành, bản nháp hoặc đã bị từ chối.");
         r.Status = "Cancelled"; foreach (var c in r.HandoverCases) c.Status = "Cancelled"; Touch(r.Vault);
         Audit(user, "CancelHandover", "HandoverRequest", id); await repository.Save(ct);
     }
     private async Task<(HandoverRequest Request, LegalVerification Verification)> Legal(int user, int id, CancellationToken ct)
     {
         await Require(user, ct, VaultService.VerifierRole);
-        var r = await workflow.RequestGraph(id, ct) ?? throw new WorkflowException(404, "Request not found.");
+        var r = await workflow.RequestGraph(id, ct) ?? throw new WorkflowException(404, "Không tìm thấy hồ sơ.");
         var verification = r.LegalVerifications.Where(v => v.VerifierId == user).OrderByDescending(v => v.SubmittedAt).ThenByDescending(v => v.VerificationId).FirstOrDefault();
-        if (verification is null) throw new WorkflowException(404, "Assigned verification not found.");
-        if (r.ExecutorId == user || r.Vault.OwnerId == user || r.HandoverCases.Any(c => c.Assignment.BeneficiaryId == user)) throw new WorkflowException(403, "Conflicting legal verifier.");
+        if (verification is null) throw new WorkflowException(404, "Không tìm thấy hồ sơ thẩm định được phân công.");
+        if (r.ExecutorId == user || r.Vault.OwnerId == user || r.HandoverCases.Any(c => c.Assignment.BeneficiaryId == user)) throw new WorkflowException(403, "Người thẩm định có liên quan đến hồ sơ nên không được thẩm định.");
         return (r, verification);
     }
     public async Task<(HandoverDto Request, ReviewDto Verification)> LegalDetail(int user, int id, CancellationToken ct)
@@ -578,18 +587,18 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         var (r, _) = await Legal(user, id, ct);
         if (assetDocument)
         {
-            _ = r.Vault.DigitalAssets.Where(a => r.HandoverCases.Any(c => c.Assignment.AssetId == a.AssetId)).SelectMany(a => a.AssetDocuments).SingleOrDefault(d => d.DocumentId == document && d.Status != "Revoked") ?? throw new WorkflowException(404, "Document not found.");
+            _ = r.Vault.DigitalAssets.Where(a => r.HandoverCases.Any(c => c.Assignment.AssetId == a.AssetId)).SelectMany(a => a.AssetDocuments).SingleOrDefault(d => d.DocumentId == document && d.Status != "Revoked") ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ.");
             throw new WorkflowException(403, "Nội dung tệp đính kèm của tài sản được niêm phong bảo mật, chỉ Chủ sở hữu và Người thụ hưởng hợp pháp mới được phép giải mã tải về.");
         }
-        var doc = r.HandoverDocuments.SingleOrDefault(d => d.HandoverDocumentId == document) ?? throw new WorkflowException(404, "Document not found.");
+        var doc = r.HandoverDocuments.SingleOrDefault(d => d.HandoverDocumentId == document) ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ.");
         return await Read(doc.StoragePath, ct);
     }
     public async Task<ReviewDto> Review(int user, int id, string decision, ReviewInput input, UploadFile? file = null, byte[]? signature = null, CancellationToken ct = default)
     {
-        Validate(input); if (string.IsNullOrWhiteSpace(input.Comment)) throw new WorkflowException(400, "Review comment required.");
-        if (decision is not ("Approved" or "Rejected" or "Additional_Info")) throw new WorkflowException(400, "Unsupported legal decision.");
+        Validate(input); if (string.IsNullOrWhiteSpace(input.Comment)) throw new WorkflowException(400, "Cần nhập nhận xét thẩm định.");
+        if (decision is not ("Approved" or "Rejected" or "Additional_Info")) throw new WorkflowException(400, "Quyết định thẩm định không hợp lệ.");
         var (r, v) = await Legal(user, id, ct);
-        if (r.Status != "Pending_Legal" || v.Status != "Pending" || r.LegalVerifications.Where(x => x.Status == "Pending").Any(x => x.VerifierId != user)) throw new WorkflowException(409, "Verification is not pending exclusively for this reviewer.");
+        if (r.Status != "Pending_Legal" || v.Status != "Pending" || r.LegalVerifications.Where(x => x.Status == "Pending").Any(x => x.VerifierId != user)) throw new WorkflowException(409, "Hồ sơ không còn chờ bạn thẩm định.");
         if (decision is "Approved" or "Rejected" && (file is not null || signature is not null))
         {
             if (file is null || signature is null)
@@ -601,16 +610,16 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         if (decision == "Approved")
         {
             await Require(r.ExecutorId, ct, VaultService.ExecutorRole);
-            if (!r.Vault.ExecutorAssignments.Any(a => a.ExecutorId == r.ExecutorId && Assigned(a))) throw new WorkflowException(409, "Executor assignment is no longer active.");
+            if (!r.Vault.ExecutorAssignments.Any(a => a.ExecutorId == r.ExecutorId && Assigned(a))) throw new WorkflowException(409, "Phân công người thi hành không còn hiệu lực.");
             await HandoverEvidence.RequireDeathCertificate(r, store, protection, ct);
-            if (r.Vault.Status != "Active" || r.HandoverCases.Count == 0 || !r.HandoverDocuments.Any() || r.HandoverCases.Any(c => c.Assignment.Status != "Active" || c.Assignment.Beneficiary.Status != "Active")) throw new WorkflowException(409, "Handover evidence and active cases are required.");
+            if (r.Vault.Status != "Active" || r.HandoverCases.Count == 0 || !r.HandoverDocuments.Any() || r.HandoverCases.Any(c => c.Assignment.Status != "Active" || c.Assignment.Beneficiary.Status != "Active")) throw new WorkflowException(409, "Hồ sơ cần có minh chứng, kho đang hoạt động và các phân bổ còn hiệu lực.");
             var caseAssets = r.Vault.DigitalAssets.Where(a => r.HandoverCases.Any(c => c.Assignment.AssetId == a.AssetId)).ToArray();
             if (caseAssets.Length != r.HandoverCases.Select(c => c.Assignment.AssetId).Distinct().Count() || caseAssets.Any(a => a.Status != "Active" || !a.AssetDocuments.Any(d => d.Status == "Active")))
-                throw new WorkflowException(409, "Every handover asset needs an active asset record and signed document.");
+                throw new WorkflowException(409, "Mỗi tài sản bàn giao phải còn hoạt động và có giấy tờ đã ký.");
             foreach (var d in r.Vault.DigitalAssets.Where(a => r.HandoverCases.Any(c => c.Assignment.AssetId == a.AssetId)).SelectMany(a => a.AssetDocuments).Where(d => d.Status is "Active" or "Pending_Legal"))
             {
                 var content = await Read(d.StoragePath, ct);
-                if (d.Status == "Active" && content.SignatureValid != true) throw new WorkflowException(409, "Living-owner document signature is no longer valid.");
+                if (d.Status == "Active" && content.SignatureValid != true) throw new WorkflowException(409, "Chữ ký số trên giấy tờ của chủ sở hữu không còn hợp lệ.");
             }
             foreach (var d in r.HandoverDocuments) _ = await Read(d.StoragePath, ct);
             r.Status = "Approved";
@@ -669,27 +678,27 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     private async Task<HandoverCase> BeneficiaryCase(int user, int id, CancellationToken ct)
     {
         await Require(user, ct, VaultService.BeneficiaryRole); var c = await workflow.Case(id, ct);
-        return c is not null && c.Assignment.BeneficiaryId == user && c.Assignment.Status == "Active" && c.Request.LegalVerifications.Any(v => v.Status == "Approved") && c.Status is "In_Progress" or "Completed" or "Received" ? c : throw new WorkflowException(404, "Inheritance case not found.");
+        return c is not null && c.Assignment.BeneficiaryId == user && c.Assignment.Status == "Active" && c.Request.LegalVerifications.Any(v => v.Status == "Approved") && c.Status is "In_Progress" or "Completed" or "Received" ? c : throw new WorkflowException(404, "Không tìm thấy hồ sơ thừa kế.");
     }
     public async Task<CaseDto> CaseDetail(int user, int id, CancellationToken ct) { var c = await BeneficiaryCase(user, id, ct); return new(id, c.Assignment.AssetId, user, c.Status); }
     public async Task<DocumentContent> CaseDocument(int user, int id, int document, CancellationToken ct)
     {
-        var c = await BeneficiaryCase(user, id, ct); var d = c.Request.HandoverDocuments.SingleOrDefault(d => d.HandoverDocumentId == document) ?? throw new WorkflowException(404, "Document not found."); return await Read(d.StoragePath, ct);
+        var c = await BeneficiaryCase(user, id, ct); var d = c.Request.HandoverDocuments.SingleOrDefault(d => d.HandoverDocumentId == document) ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ."); return await Read(d.StoragePath, ct);
     }
     public async Task<IReadOnlyList<DocumentDto>> CaseDocuments(int user, int id, CancellationToken ct) =>
         await EvidenceMetadata((await BeneficiaryCase(user, id, ct)).Request, ct);
     public async Task<ReceiptDto> Receipt(int user, int id, CancellationToken ct)
     {
         var c = await BeneficiaryCase(user, id, ct);
-        return Map(c.BeneficiaryReceipts.SingleOrDefault(r => r.BeneficiaryId == user) ?? throw new WorkflowException(404, "Receipt not found."));
+        return Map(c.BeneficiaryReceipts.SingleOrDefault(r => r.BeneficiaryId == user) ?? throw new WorkflowException(404, "Không tìm thấy biên nhận."));
     }
     private static void ValidateReceiptFile(UploadFile file)
     {
-        if (file.Content.Length > 10 * 1024 * 1024) throw new WorkflowException(413, "Document exceeds 10 MB.");
+        if (file.Content.Length > 10 * 1024 * 1024) throw new WorkflowException(413, "Tệp vượt quá 10 MB.");
         if (file.Content.Length == 0 || string.IsNullOrWhiteSpace(file.FileName) || file.FileName.Length > 255 || file.FileName is "." or ".." || file.FileName.Any(char.IsControl) || file.FileName.IndexOfAny(new[] { '/', '\\', '\0' }) >= 0)
-            throw new WorkflowException(400, "A document of 1 byte to 10 MB with a valid filename is required.");
+            throw new WorkflowException(400, "Cần tệp có nội dung, tối đa 10 MB và tên tệp hợp lệ.");
         if (file.FileType.Length > 50 || !new[] { "application/pdf", "image/png", "image/jpeg", "text/plain" }.Contains(file.FileType))
-            throw new WorkflowException(400, "Supported document types: PDF, PNG, JPEG and plain text.");
+            throw new WorkflowException(400, "Chỉ hỗ trợ tệp PDF, PNG, JPEG và văn bản thuần.");
         var bytes = file.Content;
         var valid = file.FileType switch
         {
@@ -698,17 +707,17 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
             "image/jpeg" => bytes.Length >= 3 && bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255,
             _ => !bytes.Contains((byte)0)
         };
-        if (!valid) throw new WorkflowException(400, "Document content does not match its declared type.");
+        if (!valid) throw new WorkflowException(400, "Nội dung tệp không khớp với định dạng khai báo.");
         if (file.FileType == "text/plain")
         {
-            try { var text = new System.Text.UTF8Encoding(false, true).GetString(bytes); if (text.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t'))) throw new WorkflowException(400, "Invalid text content."); }
-            catch (System.Text.DecoderFallbackException) { throw new WorkflowException(400, "Text must be UTF-8."); }
+            try { var text = new System.Text.UTF8Encoding(false, true).GetString(bytes); if (text.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t'))) throw new WorkflowException(400, "Nội dung văn bản không hợp lệ."); }
+            catch (System.Text.DecoderFallbackException) { throw new WorkflowException(400, "Tệp văn bản phải dùng mã hoá UTF-8."); }
         }
     }
     public async Task<ReceiptDto> ConfirmReceipt(int user, int id, ReceiptInput input, UploadFile file, byte[] signature, CancellationToken ct)
     {
         Validate(input); var c = await BeneficiaryCase(user, id, ct);
-        if (c.Status != "Completed" || c.Request.Status != "Completed" || c.BeneficiaryReceipts.Any()) throw new WorkflowException(409, "Only a completed, unreceived handover can be confirmed.");
+        if (c.Status != "Completed" || c.Request.Status != "Completed" || c.BeneficiaryReceipts.Any()) throw new WorkflowException(409, "Chỉ xác nhận được hồ sơ đã hoàn tất và chưa nhận.");
         ValidateReceiptFile(file);
         if (!protection.Verify(file.Content, signature, user))
             throw new WorkflowException(400, "Chữ ký số không hợp lệ, chứng thư số hết hạn hoặc không khớp với tệp biên nhận.");
@@ -759,6 +768,6 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     }
     public async Task ReadNotification(int user, int id, CancellationToken ct)
     {
-        var n = await workflow.Notification(user, id, ct) ?? throw new WorkflowException(404, "Notification not found."); n.IsRead = true; await repository.Save(ct);
+        var n = await workflow.Notification(user, id, ct) ?? throw new WorkflowException(404, "Không tìm thấy thông báo."); n.IsRead = true; await repository.Save(ct);
     }
 }

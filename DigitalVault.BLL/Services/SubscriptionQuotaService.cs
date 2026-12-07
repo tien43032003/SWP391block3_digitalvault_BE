@@ -33,7 +33,7 @@ public sealed class SubscriptionQuotaService(
         var limits = await Limits(userId, ct);
         var activeCount = (await vaults.OwnerVaults(userId, ct)).Count(x => x.Status == "Active");
         if (activeCount >= limits.MaxVaults)
-            throw new WorkflowException(409, $"Vault limit reached ({limits.MaxVaults}). Upgrade your plan or close an active vault.");
+            throw new WorkflowException(409, $"Đã đạt giới hạn {limits.MaxVaults} kho. Hãy nâng gói hoặc đóng một kho đang hoạt động.");
     }
 
     public async Task EnsureStorageAvailable(int userId, long additionalBytes, CancellationToken ct)
@@ -44,11 +44,11 @@ public sealed class SubscriptionQuotaService(
         foreach (var path in paths)
         {
             try { used = checked(used + await store.Length(path, ct)); }
-            catch (OverflowException) { throw new WorkflowException(409, "Stored data size exceeds the supported quota range."); }
+            catch (OverflowException) { throw new WorkflowException(409, "Dung lượng đã lưu vượt phạm vi hạn mức được hỗ trợ."); }
             catch (IOException) { }
         }
         if (additionalBytes < 0 || used > limits.MaxStorageBytes - additionalBytes)
-            throw new WorkflowException(409, $"Storage limit exceeded. Used {used} bytes; limit is {limits.MaxStorageBytes} bytes.");
+            throw new WorkflowException(409, $"Vượt giới hạn dung lượng. Đã dùng {used} byte, hạn mức là {limits.MaxStorageBytes} byte.");
     }
 
     private async Task<(int MaxVaults, long MaxStorageBytes)> Limits(int userId, CancellationToken ct)

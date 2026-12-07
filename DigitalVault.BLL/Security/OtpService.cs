@@ -4,6 +4,7 @@ using System.Net.Mail;
 using System.Security.Cryptography;
 using System.Text;
 using DigitalVault.BLL.DTOs;
+using Microsoft.Extensions.Logging;
 namespace DigitalVault.BLL.Security;
 
 public sealed class MailOptions
@@ -19,7 +20,7 @@ public interface IOtpSender
     Task Send(string email, string code, CancellationToken ct);
     Task SendEmail(string email, string subject, string body, CancellationToken ct); // BỔ SUNG
 }
-public sealed class SmtpOtpSender(MailOptions options) : IOtpSender
+public sealed class SmtpOtpSender(MailOptions options, ILogger<SmtpOtpSender>? logger = null) : IOtpSender
 {
     public async Task Send(string email, string code, CancellationToken ct)
     {
@@ -51,8 +52,10 @@ public sealed class SmtpOtpSender(MailOptions options) : IOtpSender
         {
             await client.SendMailAsync(message, timeout.Token);
         }
-        catch (SmtpException)
+        catch (SmtpException ex)
         {
+            // Client chỉ nhận câu chung; nguyên nhân thật (sai tài khoản, bị chặn cổng, TLS...) ghi vào log, không kèm mật khẩu hay người nhận
+            logger?.LogError(ex, "SMTP delivery failed via {Host}:{Port}", options.Host, options.Port);
             throw new WorkflowException(503, "Email delivery failed. Please retry later.");
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)

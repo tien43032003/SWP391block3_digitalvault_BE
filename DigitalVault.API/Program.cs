@@ -113,7 +113,8 @@ builder.Services.AddSingleton(mailOptions);
 builder.Services.AddSingleton<DocumentProtection>();
 builder.Services.AddSingleton<IOtpSender, SmtpOtpSender>(); // Đăng ký 1 lần duy nhất
 builder.Services.AddSingleton<OtpService>();
-builder.Services.AddSingleton<IDocumentStore>(new DocumentStore(Path.Combine(builder.Environment.ContentRootPath, "App_Data", "documents")));
+// Tài liệu (đã mã hoá) lưu trong PostgreSQL vì ổ đĩa của máy chủ như Render bị xoá khi khởi động lại
+builder.Services.AddSingleton<IDocumentStore>(sp => new DbDocumentStore(sp.GetRequiredService<IServiceScopeFactory>()));
 builder.Services.AddVaultJwt(builder.Configuration);
 
 builder.Services.AddAuthentication().AddCookie("GoogleTemporary", options =>
@@ -150,7 +151,7 @@ builder.Services.AddDbContext<DigitalVaultDbContext>(options =>
     {
         throw new WorkflowException(503, "Missing ConnectionStrings:DigitalVault. Configure User Secrets or ConnectionStrings__DigitalVault.");
     }
-    options.UseSqlServer(connectionString);
+    options.UseNpgsql(connectionString);
 });
 
 // Rào chắn kiểm tra Secret Key trước khi Build App

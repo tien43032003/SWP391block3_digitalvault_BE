@@ -1,5 +1,5 @@
 using DigitalVault.DAL.Context;
-using Microsoft.Data.SqlClient;
+using Npgsql;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using DigitalVault.BLL.Services;
@@ -24,8 +24,8 @@ internal static class DatabaseAudit
             Environment.ExitCode = 2; return;
         }
         // Read-only SELECTs; never print the connection string, users, password hashes or secrets.
-        var connectionString = new SqlConnectionStringBuilder(configured) { ConnectTimeout = 5 }.ConnectionString;
-        await using var db = new DigitalVaultDbContext(new DbContextOptionsBuilder<DigitalVaultDbContext>().UseSqlServer(connectionString, sql => sql.CommandTimeout(10)).Options);
+        var connectionString = new NpgsqlConnectionStringBuilder(configured) { Timeout = 5 }.ConnectionString;
+        await using var db = new DigitalVaultDbContext(new DbContextOptionsBuilder<DigitalVaultDbContext>().UseNpgsql(connectionString, npgsql => npgsql.CommandTimeout(10)).Options);
         try
         {
             var roles = await db.Roles.AsNoTracking().OrderBy(x => x.RoleId).Select(x => new { x.RoleId, x.RoleName }).ToListAsync();
@@ -45,7 +45,7 @@ internal static class DatabaseAudit
             foreach (var entity in db.Model.GetEntityTypes())
             {
                 var table = entity.GetTableName()!;
-                var schema = entity.GetSchema() ?? "dbo";
+                var schema = entity.GetSchema() ?? "public";
                 var identifier = Microsoft.EntityFrameworkCore.Metadata.StoreObjectIdentifier.Table(table, entity.GetSchema());
                 foreach (var property in entity.GetProperties())
                 {
@@ -56,7 +56,7 @@ internal static class DatabaseAudit
             Console.WriteLine($"Scaffold column comparison: {db.Model.GetEntityTypes().Count()} tables; {missing.Count} missing columns.");
             foreach (var column in missing) Console.WriteLine("Missing: " + column);
             await reader.CloseAsync();
-            command.CommandText = "SELECT OBJECT_NAME(parent_object_id), definition FROM sys.check_constraints ORDER BY OBJECT_NAME(parent_object_id), name";
+            command.CommandText = "SELECT conrelid::regclass::text, pg_get_constraintdef(oid) FROM pg_constraint WHERE contype = 'c' ORDER BY conrelid::regclass::text, conname";
             await using var checks = await command.ExecuteReaderAsync();
             while (await checks.ReadAsync()) Console.WriteLine($"Check {checks.GetString(0)}: {checks.GetString(1)}");
             await checks.CloseAsync();
@@ -65,9 +65,9 @@ internal static class DatabaseAudit
             while (await critical.ReadAsync()) Console.WriteLine($"Critical column {critical.GetString(0)}.{critical.GetString(1)}: nullable={critical.GetString(2)}, type={critical.GetString(3)}, maxLength={(critical.IsDBNull(4) ? "n/a" : critical.GetInt32(4).ToString())}, datetimePrecision={(critical.IsDBNull(5) ? "n/a" : critical.GetValue(5).ToString())}");
             if (missing.Count != 0) Environment.ExitCode = 1;
         }
-        catch (SqlException ex)
+        catch (NpgsqlException ex)
         {
-            Console.WriteLine($"Database audit could not connect/query (SQL error {ex.Number}). No database data was modified.");
+            Console.WriteLine($"Database audit could not connect/query ({ex.GetType().Name}). No database data was modified.");
             Environment.ExitCode = 2;
         }
     }

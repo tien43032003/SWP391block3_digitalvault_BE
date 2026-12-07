@@ -10,6 +10,7 @@ using DigitalVault.DAL.Storage;
 using VaultEntity = global::DigitalVault.DAL.Entities.DigitalVault;
 
 if (args.Contains("--database-audit")) { await DatabaseAudit.Run(); return; }
+if (args.Contains("--write-postgres-schema")) { PostgresSchemaScript.Write(args[Array.IndexOf(args, "--write-postgres-schema") + 1]); return; }
 
 var checks = 0;
 void Check(bool condition, string name)
@@ -22,6 +23,16 @@ async Task Reject(Func<Task> action, int status, string name)
     try { await action(); throw new Exception("Expected rejection: " + name); }
     catch (WorkflowException e) { Check(e.StatusCode == status, name); }
 }
+
+PostgresErrorTests.Run(Check);
+var fileStoreRoot = Path.Combine(Path.GetTempPath(), "dv-store-" + Guid.NewGuid().ToString("N"));
+try { await DocumentStoreContractTests.Run(Check, new DocumentStore(fileStoreRoot), "file store"); }
+finally { if (Directory.Exists(fileStoreRoot)) Directory.Delete(fileStoreRoot, true); }
+await DbDocumentStoreFailureTests.Run(Check);
+await SmtpOtpSenderTests.Run(Check);
+await VietnameseErrorMessageTests.Run(Check);
+// Kiểm tra trên PostgreSQL thật (cần Docker hoặc DB riêng, xem PostgresIntegrationTests.cs); chạy riêng bằng cờ này
+if (args.Contains("--postgres")) { await PostgresIntegrationTests.Run(Check); Console.WriteLine($"{checks} checks passed."); return; }
 
 var protection = new DocumentProtection(new SecurityOptions { EncryptionKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) });
 var file = new UploadFile("instructions.txt", "text/plain", Encoding.UTF8.GetBytes("private inheritance instructions"));
