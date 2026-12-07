@@ -1,0 +1,25 @@
+using DigitalVault.DAL.Context;
+using DigitalVault.DAL.Repositories;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace DigitalVault.DAL;
+
+public static class DependencyInjection
+{
+    // Đăng ký DbContext và toàn bộ Repository của tầng DAL
+    public static IServiceCollection AddDataAccess(this IServiceCollection services, IConfiguration configuration)
+    {
+        var connectionString = configuration.GetConnectionString("DefaultConnection")
+            ?? throw new InvalidOperationException(
+                "Thiếu ConnectionStrings:DefaultConnection. Đặt bằng User Secrets hoặc biến môi trường.");
+
+        services.AddDbContext<DigitalVaultDbContext>(options => options.UseSqlServer(connectionString));
+
+        // Mỗi Repository mới: thêm một dòng AddScoped<IXxxRepository, XxxRepository>() ở đây
+        services.AddScoped<IHealthRepository, HealthRepository>();
+
+        return services;
+    }
+}

@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using DigitalVault.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
-using DigitalVaultEntity = global::DigitalVault.DAL.Entities.DigitalVault;
 
 namespace DigitalVault.DAL.Context;
 
@@ -12,7 +11,6 @@ public partial class DigitalVaultDbContext : DbContext
         : base(options)
     {
     }
-    public DbSet<RefreshToken> RefreshTokens { get; set; }
 
     public virtual DbSet<AssetDocument> AssetDocuments { get; set; }
 
@@ -30,7 +28,7 @@ public partial class DigitalVaultDbContext : DbContext
 
     public virtual DbSet<DigitalSignature> DigitalSignatures { get; set; }
 
-    public virtual DbSet<DigitalVaultEntity> DigitalVaults { get; set; }
+    public virtual DbSet<Vault> DigitalVaults { get; set; }
 
     public virtual DbSet<EncryptionKey> EncryptionKeys { get; set; }
 
@@ -64,26 +62,6 @@ public partial class DigitalVaultDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        base.OnModelCreating(modelBuilder);
-
-        // Cấu hình RefreshToken
-        modelBuilder.Entity<RefreshToken>(entity =>
-        {
-            entity.HasKey(e => e.Id);
-
-            // Tạo Index cho Token để tăng tốc truy vấn khi Refresh
-            entity.HasIndex(e => e.Token).IsUnique();
-
-            entity.Property(e => e.Token)
-                  .IsRequired()
-                  .HasMaxLength(500);
-
-            // Thiết lập mối quan hệ với User
-            entity.HasOne(e => e.User)
-                  .WithMany()
-                  .HasForeignKey(e => e.UserId)
-                  .OnDelete(DeleteBehavior.Cascade);
-        });
         modelBuilder.Entity<AssetDocument>(entity =>
         {
             entity.HasKey(e => e.DocumentId);
@@ -162,7 +140,7 @@ public partial class DigitalVaultDbContext : DbContext
             entity.ToTable("BENEFICIARY_ASSIGNMENTS");
 
             entity.Property(e => e.Allocation)
-                .HasDefaultValue(100.00m)
+                .HasDefaultValue(10000m)
                 .HasColumnType("decimal(5, 2)");
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetime())");
             entity.Property(e => e.Status)
@@ -214,12 +192,6 @@ public partial class DigitalVaultDbContext : DbContext
                 .IsUnicode(false)
                 .HasDefaultValue("Direct");
             entity.Property(e => e.UpdatedAt).HasDefaultValueSql("(sysdatetime())");
-            // Bổ sung cấu hình mối quan hệ giữa Conversation và HandoverRequest
-            entity.HasOne(d => d.Request)
-                .WithMany()
-                .HasForeignKey(d => d.RequestId)
-                .OnDelete(DeleteBehavior.Cascade)
-                .HasConstraintName("FK_Conversations_HandoverRequests");
         });
 
         modelBuilder.Entity<DigitalAsset>(entity =>
@@ -266,7 +238,7 @@ public partial class DigitalVaultDbContext : DbContext
                 .HasConstraintName("FK_Signatures_Verif");
         });
 
-        modelBuilder.Entity<DigitalVaultEntity>(entity =>
+        modelBuilder.Entity<Vault>(entity =>
         {
             entity.HasKey(e => e.VaultId);
 
@@ -609,7 +581,6 @@ public partial class DigitalVaultDbContext : DbContext
 
         OnModelCreatingPartial(modelBuilder);
     }
-
 
     partial void OnModelCreatingPartial(ModelBuilder modelBuilder);
 }

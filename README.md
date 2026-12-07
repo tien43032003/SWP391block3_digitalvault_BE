@@ -1,47 +1,85 @@
-> Cập nhật Google login: email cũ không cần OTP đăng ký; email mới vẫn cần OTP. Xem [luồng Google hiện tại](docs/Google-login-direct.md). Các mô tả Google luôn yêu cầu OTP bên dưới thuộc phiên bản trước.
+# SWP391 Block 3 - Digital Vault (Backend)
 
-> Cập nhật 17/10/2026: main đã bổ sung refresh token; xem [contract auth sau merge](docs/Merge-main-2026-10-17.md). Các mô tả chưa có refresh token bên dưới thuộc phiên bản trước.
+Backend của dự án Digital Vault, xây dựng bằng ASP.NET Core (.NET 8), EF Core và SQL Server.
 
-> Cập nhật contract 15/10/2026: giấy tờ Owner và bằng chứng Executor đã tách riêng.
+- Repo frontend: https://github.com/tien43032003/SWP391block3_digitalvault_FE
 
-[Upload Owner / giấy chứng tử Executor / loại bỏ Staff](docs/Executor-evidence-update.md)
+## Kiến trúc 3 layer
 
-# DigitalVault / DigitalVault backend
-
-Hướng dẫn test chung cho toàn bộ API: [Huong-dan-test-toan-bo-API.md](docs/Huong-dan-test-toan-bo-API.md) — 97 controller operations, auth/Google/2FA, Owner, Executor, LegalVerifier, Beneficiary, Admin, notifications, chat và mã hóa trường. Các hướng dẫn theo đợt cập nhật bên dưới là tài liệu tham khảo lịch sử.
-
-ASP.NET Core .NET 8, EF Core SQL Server, API → BLL → DAL. API nghiệp vụ dùng JWT Bearer; Google chỉ giữ cookies tạm để xác minh Google/OTP.
-
-## Chức năng
-
-- Đăng ký Owner, password login có 2FA Email/TOTP, Google OIDC + OTP, JWT và `/api/auth/me`.
-- Owner tạo/xem/sửa/đóng kho; tạo/xem/sửa/thu hồi tài sản; phân bổ/create/update/revoke và giấy tờ mã hóa/upload/list/download/revoke.
-- Tạo/cancel hồ sơ bàn giao; giữ Executor chỉ định hoặc random đúng tập Executor đủ điều kiện khi tạo Draft.
-- Executor xử lý đúng hồ sơ được giao; LegalVerifier xem tài liệu và approve/reject/request-additional-information; Beneficiary xác minh OTP, xem di sản và confirm receipt.
-- Notifications/audit lưu trong bảng hiện có; không trả EF entities, storage path hoặc secrets.
-
-## Chạy và tích hợp
-
-```powershell
-dotnet restore DigitalVault.sln
-dotnet build DigitalVault.sln
-dotnet run --project DigitalVault.Tests
-dotnet run --project DigitalVault.API --launch-profile https
+```
+DigitalVault.API   → Controllers, Program.cs (Swagger, CORS, Serilog)
+DigitalVault.BLL   → Services (interface + impl), DTOs
+DigitalVault.DAL   → Entities, DbContext, Repositories (interface + impl)
 ```
 
-Console test harness, không `dotnet test`. `appsettings.json` là cấu hình mẫu trống; JWT signing key và credentials phải đặt bằng environment/User Secrets. Lần khởi động đầu tiên với database chưa có admin yêu cầu `Admin:BootstrapPassword` (tối thiểu 12 ký tự), cấu hình qua User Secrets hoặc biến môi trường `Admin__BootstrapPassword`; không có mật khẩu mặc định trong source. Ứng dụng khởi tạo schema và seed roles, gói miễn phí cùng tài khoản admin ban đầu.
+Luồng phụ thuộc: `API → BLL → DAL`.
 
-- [Contract frontend JWT và toàn bộ endpoint](docs/Frontend-JWT-integration.md)
-- [Test Swagger](docs/Huong-dan-test-API-Swagger.md)
-- [Google login](docs/Google-login-Swagger.md)
-- [VNPay payment setup and flow](docs/VNPay.md)
-- [Contract login hoàn thiện và giới hạn triển khai](docs/Backend-login.md)
-- [HTTP collection](DigitalVault.http)
-- [Trạng thái và giới hạn](docs/Trang-thai-chuc-nang.md)
-- [Báo cáo bàn giao backend](docs/Backend-JWT-handover.md)
+- **Controller** mỏng: nhận request, gọi Service, trả response. Không chứa logic nghiệp vụ, không gọi `DbContext`.
+- **Service** chứa logic nghiệp vụ, làm việc với DTO. Không trả Entity ra ngoài API.
+- **Repository** chỉ truy cập dữ liệu.
+- Mọi Service/Repository đều có interface và được đăng ký qua DI.
 
-Không có refresh token hoặc invitation persistence phù hợp; JWT hết hạn phải login lại. Logout chỉ kết thúc OTP grant và yêu cầu client bỏ token, không tuyên bố revoke JWT. Google nhận diện theo email, không lưu sub. Challenge/OTP/replay tracking nằm trong bộ nhớ một instance.
+## Yêu cầu
 
-Role Staff đã loại khỏi nghiệp vụ; không seed/xóa/chuyển dữ liệu thật. Xem [audit Staff cũ](database/review-legacy-staff.sql).
+- .NET SDK 8 trở lên
+- SQL Server (LocalDB, Express hoặc bản đầy đủ)
+- Công cụ EF: `dotnet tool install --global dotnet-ef`
 
-File người dùng `docs/Danh-sach-API-da-lam.md` được giữ nguyên; tham khảo contract JWT mới ở trên để tránh dùng hướng dẫn cookie cũ.
+## Cài đặt và chạy
+
+1. Tạo database `DigitalVaultDB` bằng file `DigitalVault_Script.sql` (do lead cung cấp).
+2. Đặt connection string bằng User Secrets (không commit lên Git):
+
+```powershell
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost;Database=DigitalVaultDB;Trusted_Connection=True;TrustServerCertificate=True;" --project DigitalVault.API
+```
+
+Đổi `Server=` cho đúng instance SQL Server trên máy bạn. Nếu dùng SQL login, thêm `User Id=...;Password=...;` ngay trong lệnh trên, tuyệt đối không ghi vào `appsettings.json`.
+
+3. Chạy API:
+
+```powershell
+dotnet run --project DigitalVault.API --launch-profile http
+```
+
+- Swagger: http://localhost:5140/swagger
+- Kiểm tra kết nối DB: `GET http://localhost:5140/api/health`
+
+## Cấu hình
+
+| Khoá | Mô tả |
+| --- | --- |
+| `ConnectionStrings:DefaultConnection` | Chuỗi kết nối SQL Server (đặt bằng User Secrets) |
+| `Cors:AllowedOrigins` | Danh sách origin FE được phép gọi API (mặc định `http://localhost:53499`) |
+| `Serilog` | Cấu hình logging |
+
+Không log và không trả về mật khẩu hay token.
+
+## Thêm một chức năng mới
+
+Ví dụ thêm `Foo`:
+
+1. **DAL**: tạo `Repositories/IFooRepository.cs` và `FooRepository.cs`. Thêm một dòng `services.AddScoped<IFooRepository, FooRepository>();` vào `DigitalVault.DAL/DependencyInjection.cs`.
+2. **BLL**: tạo DTO trong `DTOs/`, rồi `Services/IFooService.cs` và `FooService.cs`. Thêm một dòng `services.AddScoped<IFooService, FooService>();` vào `DigitalVault.BLL/DependencyInjection.cs`.
+3. **API**: tạo `Controllers/FoosController.cs`, route kebab-case, danh từ số nhiều (`/api/foos`).
+
+Tham khảo mẫu có sẵn: `HealthController` → `HealthService` → `HealthRepository`.
+
+## Entity và database
+
+Entity và `DigitalVaultDbContext` được scaffold từ database có sẵn, nằm trong `DigitalVault.DAL`. Entity `DigitalVault` được đổi tên thành `Vault` (map vào bảng `DIGITAL_VAULTS`) vì trùng tên với namespace gốc.
+
+Nếu schema database thay đổi, scaffold lại:
+
+```powershell
+dotnet ef dbcontext scaffold "Name=ConnectionStrings:DefaultConnection" Microsoft.EntityFrameworkCore.SqlServer --project DigitalVault.DAL --startup-project DigitalVault.API --output-dir Entities --context-dir Context --context DigitalVaultDbContext --no-onconfiguring --force
+```
+
+Lưu ý: lệnh trên ghi đè Entity và DbContext, và sẽ tạo lại class `DigitalVault` nên phải đổi tên thành `Vault` lần nữa. Hỏi lead trước khi đổi schema.
+
+## Quy tắc làm việc nhóm
+
+- Không push trực tiếp lên nhánh `main`.
+- Mỗi người làm trên nhánh riêng, ví dụ `feature/auth` hoặc `fix/vault-bug`.
+- Commit theo Conventional Commits (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`).
+- Mở Pull Request để nhóm review trước khi merge vào `main`.
