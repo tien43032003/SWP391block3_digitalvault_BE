@@ -1,0 +1,18 @@
+@baseUrl = http://localhost:5140
+@userId = 1
+@planId = 1
+
+### Start a VNPAY checkout (demo only: userId is supplied by the caller)
+POST {{baseUrl}}/api/payments/vnpay
+Content-Type: application/json
+
+{
+  "userId": {{userId}},
+  "planId": {{planId}}
+}
+
+### VNPAY browser return (VNPAY supplies the signed query parameters)
+GET {{baseUrl}}/api/payments/vnpay/return
+
+### VNPAY server-to-server IPN (VNPAY supplies the signed query parameters)
+GET {{baseUrl}}/api/payments/vnpay/ipn

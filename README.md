@@ -55,6 +55,10 @@ dotnet run --project DigitalVault.API --launch-profile http
 
 Không log và không trả về mật khẩu hay token.
 
+## Tích hợp thanh toán
+
+Hướng dẫn cấu hình và kiểm thử thanh toán VNPAY nằm trong [HUONGDANVNPAY.md](./HUONGDANVNPAY.md).
+
 ## Thêm một chức năng mới
 
 Ví dụ thêm `Foo`:
