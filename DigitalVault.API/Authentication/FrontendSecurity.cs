@@ -51,8 +51,8 @@ public static class FrontendSecurity
                 await context.Response.WriteAsJsonAsync(new { status = ex.StatusCode, detail = ex.Message });
             }
         }
-        catch (RepositoryConflictException) { context.Response.StatusCode = 409; await context.Response.WriteAsJsonAsync(new { status = 409, detail = "Resource changed concurrently; reload and retry." }); }
-        catch (RepositoryDuplicateException) { context.Response.StatusCode = 409; await context.Response.WriteAsJsonAsync(new { status = 409, detail = "Duplicate resource." }); }
+        catch (RepositoryConflictException) { context.Response.StatusCode = 409; await context.Response.WriteAsJsonAsync(new { status = 409, detail = "Dữ liệu vừa được thay đổi ở nơi khác. Hãy tải lại rồi thử lại." }); }
+        catch (RepositoryDuplicateException) { context.Response.StatusCode = 409; await context.Response.WriteAsJsonAsync(new { status = 409, detail = "Dữ liệu này đã tồn tại." }); }
         catch (Exception ex) when (ex is not OperationCanceledException || !context.RequestAborted.IsCancellationRequested)
         {
             context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("VaultApi").LogError("API failed ({ExceptionType})", ex.GetType().Name);
