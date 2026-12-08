@@ -424,3 +424,9 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# Khoá Data Protection & lưu trữ file cục bộ
+App_Data/
+AppStorage/
+
+.idea/
