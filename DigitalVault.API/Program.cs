@@ -28,8 +28,22 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 
 // Swagger có nút Authorize (Bearer JWT + DevUserId khi Development)
+static string FormatSwaggerSchemaId(Type type)
+{
+    if (!type.IsGenericType)
+        return (type.FullName ?? type.Name).Replace("+", ".");
+
+    var baseName = type.GetGenericTypeDefinition().FullName ?? type.Name;
+    var backtick = baseName.IndexOf('`');
+    if (backtick >= 0) baseName = baseName[..backtick];
+    var args = string.Join("_", type.GetGenericArguments().Select(FormatSwaggerSchemaId));
+    return $"{baseName.Replace("+", ".")}Of{args}";
+}
+
 builder.Services.AddSwaggerGen(options =>
 {
+    options.CustomSchemaIds(FormatSwaggerSchemaId);
+
     options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
         Name = "Authorization",
