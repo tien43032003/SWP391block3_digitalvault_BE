@@ -34,6 +34,7 @@ public class HandoverRequestDto
     public int ExecutorId { get; set; }
     public string ExecutorName { get; set; } = null!;
     public string? ExecutorSelectionMode { get; set; }
+    public int? TriggeredByCheckId { get; set; }
     public string RequestType { get; set; } = null!;
     public string Status { get; set; } = null!;
     public DateTime InitiatedAt { get; set; }

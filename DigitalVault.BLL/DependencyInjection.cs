@@ -35,6 +35,9 @@ public static class DependencyInjection
         services.AddScoped<IExecutorHandoverService, ExecutorHandoverService>();
         services.AddScoped<ILegalVerificationService, LegalVerificationService>();
         services.AddScoped<IBeneficiaryHandoverService, BeneficiaryHandoverService>();
+        services.AddScoped<ICheckInService, CheckInService>();
+        services.AddScoped<IAutoHandoverService, AutoHandoverService>();
+        services.AddHostedService<InactivityMonitorWorker>();
 
         return services;
     }

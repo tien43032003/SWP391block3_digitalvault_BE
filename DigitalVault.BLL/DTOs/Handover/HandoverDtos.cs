@@ -9,6 +9,7 @@ public class HandoverRequestSummaryDto
     public string VaultName { get; set; } = string.Empty;
     public int ExecutorId { get; set; }
     public string ExecutorName { get; set; } = string.Empty;
+    public int? TriggeredByCheckId { get; set; }
     public string RequestType { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
     public int DocumentCount { get; set; }
@@ -31,6 +32,7 @@ public class HandoverDocumentDto
     public int RequestId { get; set; }
     public string FileName { get; set; } = string.Empty;
     public string FileType { get; set; } = string.Empty;
+    public string? FileHash { get; set; }
     public bool IsEncrypted { get; set; }
     public int UploadedBy { get; set; }
     public DateTime CreatedAt { get; set; }

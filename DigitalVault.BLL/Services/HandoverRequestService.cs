@@ -219,6 +219,7 @@ public class HandoverRequestService : IHandoverRequestService
             ExecutorId = request.ExecutorId,
             ExecutorName = request.Executor?.FullName ?? string.Empty,
             ExecutorSelectionMode = selectionMode,
+            TriggeredByCheckId = request.TriggeredByCheckId,
             RequestType = request.RequestType,
             Status = request.Status,
             InitiatedAt = request.InitiatedAt,
