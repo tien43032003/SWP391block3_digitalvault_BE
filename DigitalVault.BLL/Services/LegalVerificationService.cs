@@ -127,6 +127,8 @@ public class LegalVerificationService : ILegalVerificationService
             var existingAssignmentIds = request.HandoverCases.Select(c => c.AssignmentId).ToHashSet();
             createdCases = activeAssignments
                 .Where(a => !existingAssignmentIds.Contains(a.AssignmentId))
+                .OrderBy(a => a.Tier)
+                .ThenBy(a => a.AssignmentId)
                 .Select(a => new HandoverCase
                 {
                     RequestId = requestId,

@@ -145,10 +145,14 @@ public partial class DigitalVaultDbContext : DbContext
                 .HasDefaultValue(10000m)
                 .HasColumnType("decimal(5, 2)");
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetime())");
+            entity.Property(e => e.RelationshipType)
+                .HasMaxLength(50)
+                .HasDefaultValue("Other");
             entity.Property(e => e.Status)
                 .HasMaxLength(20)
                 .IsUnicode(false)
                 .HasDefaultValue("Active");
+            entity.Property(e => e.Tier).HasDefaultValue(4);
             entity.Property(e => e.UpdatedAt).HasDefaultValueSql("(sysdatetime())");
 
             entity.HasOne(d => d.Asset).WithMany(p => p.BeneficiaryAssignments)
