@@ -13,6 +13,10 @@ public partial class BeneficiaryAssignment
 
     public decimal Allocation { get; set; }
 
+    public string RelationshipType { get; set; } = "Other";
+
+    public int Tier { get; set; } = 4;
+
     public string Status { get; set; } = null!;
 
     public DateTime CreatedAt { get; set; }

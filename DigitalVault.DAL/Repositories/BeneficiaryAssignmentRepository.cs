@@ -25,7 +25,8 @@ public class BeneficiaryAssignmentRepository : IBeneficiaryAssignmentRepository
         }
 
         return await query
-            .OrderByDescending(ba => ba.CreatedAt)
+            .OrderBy(ba => ba.Tier)
+            .ThenBy(ba => ba.AssignmentId)
             .ToListAsync(cancellationToken);
     }
 

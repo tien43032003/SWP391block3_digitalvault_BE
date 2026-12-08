@@ -29,6 +29,8 @@ public static class DependencyInjection
         services.AddScoped<IBeneficiaryHandoverRepository, BeneficiaryHandoverRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<IAuditLogRepository, AuditLogRepository>();
+        services.AddScoped<IDisputeRepository, DisputeRepository>();
+        services.AddScoped<IExecutorAssignmentRepository, ExecutorAssignmentRepository>();
 
         return services;
     }

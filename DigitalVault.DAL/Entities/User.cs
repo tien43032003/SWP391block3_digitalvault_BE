@@ -31,11 +31,17 @@ public partial class User
 
     public virtual ICollection<BeneficiaryReceipt> BeneficiaryReceipts { get; set; } = new List<BeneficiaryReceipt>();
 
+    public virtual ICollection<DisputeVote> DisputeVotes { get; set; } = new List<DisputeVote>();
+
     public virtual ICollection<DigitalSignature> DigitalSignatures { get; set; } = new List<DigitalSignature>();
 
     public virtual ICollection<Vault> DigitalVaults { get; set; } = new List<Vault>();
 
     public virtual ICollection<ExecutorAssignment> ExecutorAssignments { get; set; } = new List<ExecutorAssignment>();
+
+    public virtual ICollection<HandoverDispute> RaisedHandoverDisputes { get; set; } = new List<HandoverDispute>();
+
+    public virtual ICollection<HandoverDispute> ResolvedHandoverDisputes { get; set; } = new List<HandoverDispute>();
 
     public virtual ICollection<HandoverDocument> HandoverDocuments { get; set; } = new List<HandoverDocument>();
 

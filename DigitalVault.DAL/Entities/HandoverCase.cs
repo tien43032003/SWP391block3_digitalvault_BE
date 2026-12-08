@@ -19,6 +19,8 @@ public partial class HandoverCase
 
     public virtual ICollection<BeneficiaryReceipt> BeneficiaryReceipts { get; set; } = new List<BeneficiaryReceipt>();
 
+    public virtual ICollection<HandoverDispute> HandoverDisputes { get; set; } = new List<HandoverDispute>();
+
     public virtual ICollection<Notification> Notifications { get; set; } = new List<Notification>();
 
     public virtual HandoverRequest Request { get; set; } = null!;
