@@ -16,6 +16,8 @@ public class DigitalAssetRepository : IDigitalAssetRepository
     public async Task<IReadOnlyList<DigitalAsset>> GetByVaultIdAsync(int vaultId, string? status, CancellationToken cancellationToken = default)
     {
         var query = _context.DigitalAssets
+            .Include(a => a.AssetTypeNavigation)
+            .Include(a => a.AssetCoOwners)
             .Include(a => a.BeneficiaryAssignments)
             .Include(a => a.AssetDocuments)
                 .ThenInclude(d => d.UploadedByNavigation)
@@ -34,11 +36,17 @@ public class DigitalAssetRepository : IDigitalAssetRepository
     public Task<DigitalAsset?> GetByIdWithVaultAsync(int assetId, CancellationToken cancellationToken = default)
         => _context.DigitalAssets
             .Include(a => a.Vault)
+            .Include(a => a.AssetTypeNavigation)
             .FirstOrDefaultAsync(a => a.AssetId == assetId, cancellationToken);
 
     public Task<DigitalAsset?> GetByIdWithDetailsAsync(int assetId, CancellationToken cancellationToken = default)
         => _context.DigitalAssets
             .Include(a => a.Vault)
+            .Include(a => a.AssetTypeNavigation)
+            .Include(a => a.AssetCoOwners)
+                .ThenInclude(co => co.User)
+            .Include(a => a.AssetCoOwners)
+                .ThenInclude(co => co.AddedByNavigation)
             .Include(a => a.BeneficiaryAssignments)
                 .ThenInclude(ba => ba.Beneficiary)
             .Include(a => a.AssetDocuments)

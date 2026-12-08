@@ -15,6 +15,8 @@ public partial class AssetDocument
 
     public string StoragePath { get; set; } = null!;
 
+    public long FileSizeBytes { get; set; }
+
     public bool IsEncrypted { get; set; }
 
     public int UploadedBy { get; set; }

@@ -41,19 +41,6 @@ public class BeneficiaryAssignmentRepository : IBeneficiaryAssignmentRepository
             ba => ba.AssetId == assetId && ba.BeneficiaryId == beneficiaryId && ba.Status == "Active",
             cancellationToken);
 
-    public async Task<decimal> GetTotalActiveAllocationAsync(int assetId, int? excludeAssignmentId, CancellationToken cancellationToken = default)
-    {
-        var query = _context.BeneficiaryAssignments
-            .Where(ba => ba.AssetId == assetId && ba.Status == "Active");
-
-        if (excludeAssignmentId.HasValue)
-        {
-            query = query.Where(ba => ba.AssignmentId != excludeAssignmentId.Value);
-        }
-
-        return await query.SumAsync(ba => (decimal?)ba.Allocation, cancellationToken) ?? 0m;
-    }
-
     public Task<bool> HasNonCancelledHandoverCasesAsync(int assignmentId, CancellationToken cancellationToken = default)
         => _context.HandoverCases.AnyAsync(
             hc => hc.AssignmentId == assignmentId && hc.Status != "Cancelled" && hc.Request.Status != "Cancelled",

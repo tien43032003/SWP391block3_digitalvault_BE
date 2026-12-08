@@ -9,9 +9,13 @@ public partial class DigitalAsset
 
     public int VaultId { get; set; }
 
+    public int? AssetTypeId { get; set; }
+
     public string AssetName { get; set; } = null!;
 
     public string AssetType { get; set; } = null!;
+
+    public string? MetadataJson { get; set; }
 
     public string? Description { get; set; }
 
@@ -20,6 +24,10 @@ public partial class DigitalAsset
     public DateTime CreatedAt { get; set; }
 
     public DateTime UpdatedAt { get; set; }
+
+    public virtual AssetType? AssetTypeNavigation { get; set; }
+
+    public virtual ICollection<AssetCoOwner> AssetCoOwners { get; set; } = new List<AssetCoOwner>();
 
     public virtual ICollection<AssetDocument> AssetDocuments { get; set; } = new List<AssetDocument>();
 

@@ -21,6 +21,10 @@ public partial class User
 
     public DateTime UpdatedAt { get; set; }
 
+    public virtual ICollection<AssetCoOwner> AssetCoOwners { get; set; } = new List<AssetCoOwner>();
+
+    public virtual ICollection<AssetCoOwner> AddedAssetCoOwners { get; set; } = new List<AssetCoOwner>();
+
     public virtual ICollection<AssetDocument> AssetDocuments { get; set; } = new List<AssetDocument>();
 
     public virtual ICollection<AuditLog> AuditLogs { get; set; } = new List<AuditLog>();

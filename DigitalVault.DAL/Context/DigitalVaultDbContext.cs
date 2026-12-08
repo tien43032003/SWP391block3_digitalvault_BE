@@ -12,7 +12,11 @@ public partial class DigitalVaultDbContext : DbContext
     {
     }
 
+    public virtual DbSet<AssetCoOwner> AssetCoOwners { get; set; }
+
     public virtual DbSet<AssetDocument> AssetDocuments { get; set; }
+
+    public virtual DbSet<AssetType> AssetTypes { get; set; }
 
     public virtual DbSet<AuditLog> AuditLogs { get; set; }
 
@@ -56,6 +60,8 @@ public partial class DigitalVaultDbContext : DbContext
 
     public virtual DbSet<SubscriptionPlan> SubscriptionPlans { get; set; }
 
+    public virtual DbSet<SystemConfig> SystemConfigs { get; set; }
+
     public virtual DbSet<TwoFactorAuth> TwoFactorAuths { get; set; }
 
     public virtual DbSet<User> Users { get; set; }
@@ -64,6 +70,46 @@ public partial class DigitalVaultDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<AssetCoOwner>(entity =>
+        {
+            entity.HasKey(e => e.CoOwnerId);
+
+            entity.ToTable("ASSET_CO_OWNERS");
+
+            entity.HasIndex(e => e.AssetId, "IX_ASSET_CO_OWNERS_AssetId");
+            entity.HasIndex(e => e.UserId, "IX_ASSET_CO_OWNERS_UserId");
+
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetime())");
+            entity.Property(e => e.Note).HasMaxLength(500);
+            entity.Property(e => e.PermissionLevel)
+                .HasMaxLength(30)
+                .IsUnicode(false)
+                .HasDefaultValue("Read");
+            entity.Property(e => e.Role)
+                .HasMaxLength(30)
+                .IsUnicode(false)
+                .HasDefaultValue("CoOwner");
+            entity.Property(e => e.Status)
+                .HasMaxLength(20)
+                .IsUnicode(false)
+                .HasDefaultValue("Active");
+            entity.Property(e => e.UpdatedAt).HasDefaultValueSql("(sysdatetime())");
+
+            entity.HasOne(d => d.Asset).WithMany(p => p.AssetCoOwners)
+                .HasForeignKey(d => d.AssetId)
+                .HasConstraintName("FK_AssetCoOwners_Assets");
+
+            entity.HasOne(d => d.User).WithMany(p => p.AssetCoOwners)
+                .HasForeignKey(d => d.UserId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_AssetCoOwners_Users");
+
+            entity.HasOne(d => d.AddedByNavigation).WithMany(p => p.AddedAssetCoOwners)
+                .HasForeignKey(d => d.AddedBy)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_AssetCoOwners_AddedBy");
+        });
+
         modelBuilder.Entity<AssetDocument>(entity =>
         {
             entity.HasKey(e => e.DocumentId);
@@ -71,6 +117,7 @@ public partial class DigitalVaultDbContext : DbContext
             entity.ToTable("ASSET_DOCUMENTS");
 
             entity.Property(e => e.FileName).HasMaxLength(255);
+            entity.Property(e => e.FileSizeBytes).HasDefaultValue(0L);
             entity.Property(e => e.FileType)
                 .HasMaxLength(50)
                 .IsUnicode(false);
@@ -90,6 +137,30 @@ public partial class DigitalVaultDbContext : DbContext
                 .HasForeignKey(d => d.UploadedBy)
                 .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_AssetDocs_Users");
+        });
+
+        modelBuilder.Entity<AssetType>(entity =>
+        {
+            entity.HasKey(e => e.AssetTypeId);
+
+            entity.ToTable("ASSET_TYPES");
+
+            entity.HasIndex(e => e.TypeCode, "UQ_ASSET_TYPES_TypeCode").IsUnique();
+
+            entity.Property(e => e.AllowedExtensions)
+                .HasMaxLength(500)
+                .IsUnicode(false);
+            entity.Property(e => e.AllowedMimeTypes)
+                .HasMaxLength(500)
+                .IsUnicode(false);
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetime())");
+            entity.Property(e => e.Description).HasMaxLength(500);
+            entity.Property(e => e.IsActive).HasDefaultValue(true);
+            entity.Property(e => e.TypeCode)
+                .HasMaxLength(50)
+                .IsUnicode(false);
+            entity.Property(e => e.TypeName).HasMaxLength(100);
+            entity.Property(e => e.UpdatedAt).HasDefaultValueSql("(sysdatetime())");
         });
 
         modelBuilder.Entity<AuditLog>(entity =>
@@ -141,9 +212,6 @@ public partial class DigitalVaultDbContext : DbContext
 
             entity.ToTable("BENEFICIARY_ASSIGNMENTS");
 
-            entity.Property(e => e.Allocation)
-                .HasDefaultValue(10000m)
-                .HasColumnType("decimal(5, 2)");
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetime())");
             entity.Property(e => e.Status)
                 .HasMaxLength(20)
@@ -212,6 +280,11 @@ public partial class DigitalVaultDbContext : DbContext
                 .IsUnicode(false)
                 .HasDefaultValue("Active");
             entity.Property(e => e.UpdatedAt).HasDefaultValueSql("(sysdatetime())");
+
+            entity.HasOne(d => d.AssetTypeNavigation).WithMany(p => p.DigitalAssets)
+                .HasForeignKey(d => d.AssetTypeId)
+                .OnDelete(DeleteBehavior.SetNull)
+                .HasConstraintName("FK_Assets_AssetTypes");
 
             entity.HasOne(d => d.Vault).WithMany(p => p.DigitalAssets)
                 .HasForeignKey(d => d.VaultId)
@@ -524,6 +597,33 @@ public partial class DigitalVaultDbContext : DbContext
             entity.Property(e => e.MaxVaults).HasDefaultValue(1);
             entity.Property(e => e.PlanName).HasMaxLength(100);
             entity.Property(e => e.Price).HasColumnType("decimal(18, 2)");
+        });
+
+        modelBuilder.Entity<SystemConfig>(entity =>
+        {
+            entity.HasKey(e => e.ConfigKey);
+
+            entity.ToTable("SYSTEM_CONFIGS");
+
+            entity.Property(e => e.Category)
+                .HasMaxLength(50)
+                .IsUnicode(false)
+                .HasDefaultValue("General");
+            entity.Property(e => e.ConfigKey)
+                .HasMaxLength(100)
+                .IsUnicode(false);
+            entity.Property(e => e.ConfigValue).HasMaxLength(1000);
+            entity.Property(e => e.Description).HasMaxLength(500);
+            entity.Property(e => e.UpdatedAt).HasDefaultValueSql("(sysdatetime())");
+            entity.Property(e => e.ValueType)
+                .HasMaxLength(20)
+                .IsUnicode(false)
+                .HasDefaultValue("String");
+
+            entity.HasOne(d => d.UpdatedByNavigation).WithMany()
+                .HasForeignKey(d => d.UpdatedBy)
+                .OnDelete(DeleteBehavior.SetNull)
+                .HasConstraintName("FK_SystemConfigs_Users");
         });
 
         modelBuilder.Entity<TwoFactorAuth>(entity =>

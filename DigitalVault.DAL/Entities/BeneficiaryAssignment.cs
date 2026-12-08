@@ -11,8 +11,6 @@ public partial class BeneficiaryAssignment
 
     public int BeneficiaryId { get; set; }
 
-    public decimal Allocation { get; set; }
-
     public string Status { get; set; } = null!;
 
     public DateTime CreatedAt { get; set; }
