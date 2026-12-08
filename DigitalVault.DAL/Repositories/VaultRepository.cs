@@ -129,6 +129,16 @@ public sealed class VaultRepository(DigitalVaultDbContext db) : IVaultRepository
             hr => hr.VaultId == vaultId && (hr.Status == "Submitted" || hr.Status == "In_Progress"),
             cancellationToken);
 
+    public Task<bool> HasHandoverLockAsync(int vaultId, CancellationToken cancellationToken = default)
+        => db.HandoverRequests.AnyAsync(
+            hr => hr.VaultId == vaultId
+                  && (hr.Status == "Submitted"
+                      || hr.Status == "In_Progress"
+                      || hr.Status == "Need_More_Info"
+                      || hr.Status == "Approved"
+                      || hr.Status == "Completed"),
+            cancellationToken);
+
     public async Task AddAsync(Vault vault, CancellationToken cancellationToken = default)
     {
         await db.DigitalVaults.AddAsync(vault, cancellationToken);

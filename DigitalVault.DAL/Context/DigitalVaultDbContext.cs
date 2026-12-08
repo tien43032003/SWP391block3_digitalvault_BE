@@ -70,6 +70,9 @@ public partial class DigitalVaultDbContext : DbContext
 
             entity.ToTable("ASSET_DOCUMENTS");
 
+            entity.Property(e => e.FileHash)
+                .HasMaxLength(64)
+                .IsUnicode(false);
             entity.Property(e => e.FileName).HasMaxLength(255);
             entity.Property(e => e.FileType)
                 .HasMaxLength(50)
@@ -329,6 +332,9 @@ public partial class DigitalVaultDbContext : DbContext
             entity.ToTable("HANDOVER_DOCUMENTS");
 
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetime())");
+            entity.Property(e => e.FileHash)
+                .HasMaxLength(64)
+                .IsUnicode(false);
             entity.Property(e => e.FileName).HasMaxLength(255);
             entity.Property(e => e.FileType)
                 .HasMaxLength(50)
@@ -365,6 +371,11 @@ public partial class DigitalVaultDbContext : DbContext
                 .HasForeignKey(d => d.ExecutorId)
                 .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_HandoverReq_Users");
+
+            entity.HasOne(d => d.TriggeredByCheck).WithMany(p => p.HandoverRequests)
+                .HasForeignKey(d => d.TriggeredByCheckId)
+                .OnDelete(DeleteBehavior.SetNull)
+                .HasConstraintName("FK_HandoverReq_ProofOfLife");
 
             entity.HasOne(d => d.Vault).WithMany(p => p.HandoverRequests)
                 .HasForeignKey(d => d.VaultId)
@@ -467,6 +478,9 @@ public partial class DigitalVaultDbContext : DbContext
             entity.HasKey(e => e.CheckId);
 
             entity.ToTable("PROOF_OF_LIFE");
+
+            entity.HasIndex(e => e.UserId, "IX_PROOF_OF_LIFE_UserId");
+            entity.HasIndex(e => new { e.Status, e.NextPingDue }, "IX_PROOF_OF_LIFE_Status_NextPingDue");
 
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetime())");
             entity.Property(e => e.FrequencyDays).HasDefaultValue(30);

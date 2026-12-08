@@ -22,4 +22,13 @@ public interface IHandoverRequestRepository
     Task<IReadOnlyList<BeneficiaryAssignment>> GetActiveAssignmentsByVaultAsync(int vaultId, CancellationToken cancellationToken = default);
     Task AddWithCasesAsync(HandoverRequest request, IReadOnlyList<HandoverCase> cases, CancellationToken cancellationToken = default);
     Task CancelWithCasesAsync(HandoverRequest request, CancellationToken cancellationToken = default);
+
+    // System worker (Auto-Inactivity Handover) methods without ICurrentUserService
+    Task<IReadOnlyList<Vault>> GetActiveVaultsForAutoHandoverAsync(int ownerId, CancellationToken cancellationToken = default);
+    Task<HandoverRequest?> CreateAutoInactivityRequestAsync(
+        int vaultId,
+        int executorId,
+        int checkId,
+        IReadOnlyList<int> assignmentIds,
+        CancellationToken cancellationToken = default);
 }

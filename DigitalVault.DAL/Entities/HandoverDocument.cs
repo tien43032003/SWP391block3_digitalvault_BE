@@ -15,6 +15,8 @@ public partial class HandoverDocument
 
     public string StoragePath { get; set; } = null!;
 
+    public string? FileHash { get; set; }
+
     public bool IsEncrypted { get; set; }
 
     public int UploadedBy { get; set; }

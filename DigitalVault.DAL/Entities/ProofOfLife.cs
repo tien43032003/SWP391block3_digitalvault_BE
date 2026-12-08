@@ -25,5 +25,7 @@ public partial class ProofOfLife
 
     public DateTime UpdatedAt { get; set; }
 
+    public virtual ICollection<HandoverRequest> HandoverRequests { get; set; } = new List<HandoverRequest>();
+
     public virtual User User { get; set; } = null!;
 }

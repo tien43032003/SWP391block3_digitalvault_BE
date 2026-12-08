@@ -22,6 +22,7 @@ public interface IVaultRepository
     Task<Vault?> GetByIdWithDetailsAsync(int vaultId, CancellationToken cancellationToken = default);
     Task<int> CountNonClosedByOwnerAsync(int ownerId, CancellationToken cancellationToken = default);
     Task<bool> HasInProgressHandoverAsync(int vaultId, CancellationToken cancellationToken = default);
+    Task<bool> HasHandoverLockAsync(int vaultId, CancellationToken cancellationToken = default);
     Task AddAsync(Vault vault, CancellationToken cancellationToken = default);
     Task UpdateAsync(Vault vault, CancellationToken cancellationToken = default);
     Task CloseVaultAsync(Vault vault, CancellationToken cancellationToken = default);

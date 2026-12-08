@@ -177,4 +177,56 @@ public class HandoverRequestRepository : IHandoverRequestRepository
         await _context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
+
+    public async Task<IReadOnlyList<Vault>> GetActiveVaultsForAutoHandoverAsync(int ownerId, CancellationToken cancellationToken = default)
+        => await _context.DigitalVaults
+            .Where(v => v.OwnerId == ownerId
+                        && v.Status == "Active"
+                        && !v.HandoverRequests.Any(hr => hr.Status == "Draft"
+                                                         || hr.Status == "Submitted"
+                                                         || hr.Status == "In_Progress"
+                                                         || hr.Status == "Need_More_Info"
+                                                         || hr.Status == "Approved"
+                                                         || hr.Status == "Completed"))
+            .ToListAsync(cancellationToken);
+
+    public async Task<HandoverRequest?> CreateAutoInactivityRequestAsync(
+        int vaultId,
+        int executorId,
+        int checkId,
+        IReadOnlyList<int> assignmentIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (assignmentIds.Count == 0)
+        {
+            return null;
+        }
+
+        if (await HasOpenRequestForVaultAsync(vaultId, cancellationToken))
+        {
+            return null;
+        }
+
+        var now = DateTime.UtcNow;
+        var request = new HandoverRequest
+        {
+            VaultId = vaultId,
+            ExecutorId = executorId,
+            TriggeredByCheckId = checkId,
+            RequestType = "AutoInactivity",
+            Status = "Draft",
+            InitiatedAt = now
+        };
+
+        var cases = assignmentIds
+            .Select(id => new HandoverCase
+            {
+                AssignmentId = id,
+                Status = "In_Progress"
+            })
+            .ToList();
+
+        await AddWithCasesAsync(request, cases, cancellationToken);
+        return await GetByIdWithDetailsAsync(request.RequestId, cancellationToken) ?? request;
+    }
 }

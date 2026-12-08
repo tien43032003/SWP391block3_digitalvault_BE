@@ -11,6 +11,8 @@ public partial class HandoverRequest
 
     public int ExecutorId { get; set; }
 
+    public int? TriggeredByCheckId { get; set; }
+
     public string RequestType { get; set; } = null!;
 
     public string Status { get; set; } = null!;
@@ -28,6 +30,8 @@ public partial class HandoverRequest
     public virtual ICollection<HandoverDocument> HandoverDocuments { get; set; } = new List<HandoverDocument>();
 
     public virtual ICollection<LegalVerification> LegalVerifications { get; set; } = new List<LegalVerification>();
+
+    public virtual ProofOfLife? TriggeredByCheck { get; set; }
 
     public virtual Vault Vault { get; set; } = null!;
 }
