@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using DigitalVault.BLL.Common;
 using DigitalVault.BLL.DTOs;
 using DigitalVault.BLL.Exceptions;
@@ -13,6 +14,7 @@ public class AssetDocumentService : IAssetDocumentService
 
     private readonly IOwnerContextService _ownerContext;
     private readonly IAssetDocumentRepository _documentRepository;
+    private readonly IVaultRepository _vaultRepository;
     private readonly IUserRepository _userRepository;
     private readonly IEncryptionService _encryptionService;
     private readonly DigitalVault.BLL.Interfaces.IFileStorageService _fileStorageService;
@@ -20,12 +22,14 @@ public class AssetDocumentService : IAssetDocumentService
     public AssetDocumentService(
         IOwnerContextService ownerContext,
         IAssetDocumentRepository documentRepository,
+        IVaultRepository vaultRepository,
         IUserRepository userRepository,
         IEncryptionService encryptionService,
         DigitalVault.BLL.Interfaces.IFileStorageService fileStorageService)
     {
         _ownerContext = ownerContext;
         _documentRepository = documentRepository;
+        _vaultRepository = vaultRepository;
         _userRepository = userRepository;
         _encryptionService = encryptionService;
         _fileStorageService = fileStorageService;
@@ -90,6 +94,7 @@ public class AssetDocumentService : IAssetDocumentService
             throw new BadRequestException("Nội dung tệp tin rỗng.");
         }
 
+        var fileHash = Convert.ToHexString(SHA256.HashData(plaintext)).ToLowerInvariant();
         var encryptedBytes = _encryptionService.Encrypt(plaintext, activeKey.EncryptedKey, activeKey.KeyId);
         var relativePath = await _fileStorageService.SaveEncryptedFileAsync(
             asset.VaultId,
@@ -112,6 +117,7 @@ public class AssetDocumentService : IAssetDocumentService
             FileName = cleanFileName,
             FileType = fileType,
             StoragePath = relativePath,
+            FileHash = fileHash,
             IsEncrypted = true,
             UploadedBy = ownerId,
             Status = DomainStatuses.Document.Active,
@@ -177,6 +183,11 @@ public class AssetDocumentService : IAssetDocumentService
             throw new BadRequestException("Kho đã bị đóng, không thể thu hồi giấy tờ.");
         }
 
+        if (await _vaultRepository.HasHandoverLockAsync(document.Asset.VaultId, cancellationToken))
+        {
+            throw new ConflictException("Kho đã vào trạng thái bàn giao hoặc hoàn tất, không thể thu hồi giấy tờ.");
+        }
+
         if (string.Equals(document.Status, DomainStatuses.Document.Revoked, StringComparison.OrdinalIgnoreCase))
         {
             throw new ConflictException("Giấy tờ này đã được thu hồi trước đó.");
@@ -232,6 +243,7 @@ public class AssetDocumentService : IAssetDocumentService
             AssetId = document.AssetId,
             FileName = document.FileName,
             FileType = document.FileType,
+            FileHash = document.FileHash,
             IsEncrypted = document.IsEncrypted,
             UploadedBy = document.UploadedBy,
             UploadedByName = document.UploadedByNavigation?.FullName ?? string.Empty,

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using DigitalVault.BLL.Common;
 using DigitalVault.BLL.DTOs.Common;
 using DigitalVault.BLL.DTOs.Handover;
@@ -79,7 +80,17 @@ public class ExecutorHandoverService : IExecutorHandoverService
             throw new BadRequestException("Uploaded file cannot be empty.");
         }
 
-        var storagePath = await _fileStorageService.SaveAsync(fileStream, safeFileName, encrypt, cancellationToken);
+        await using var buffer = new MemoryStream();
+        await fileStream.CopyToAsync(buffer, cancellationToken);
+        if (buffer.Length == 0)
+        {
+            throw new BadRequestException("Uploaded file cannot be empty.");
+        }
+
+        var fileHash = Convert.ToHexString(SHA256.HashData(buffer.GetBuffer().AsSpan(0, (int)buffer.Length))).ToLowerInvariant();
+        buffer.Position = 0;
+
+        var storagePath = await _fileStorageService.SaveAsync(buffer, safeFileName, encrypt, cancellationToken);
         var now = DateTime.UtcNow;
         var extension = Path.GetExtension(safeFileName).TrimStart('.').ToLowerInvariant();
 
@@ -89,6 +100,7 @@ public class ExecutorHandoverService : IExecutorHandoverService
             FileName = safeFileName,
             FileType = string.IsNullOrWhiteSpace(extension) ? "bin" : extension,
             StoragePath = storagePath,
+            FileHash = fileHash,
             IsEncrypted = encrypt,
             UploadedBy = executorId,
             CreatedAt = now,

@@ -61,6 +61,7 @@ public class AssetDocumentDto
     public int AssetId { get; set; }
     public string FileName { get; set; } = string.Empty;
     public string FileType { get; set; } = string.Empty;
+    public string? FileHash { get; set; }
     public bool IsEncrypted { get; set; }
     public string Status { get; set; } = string.Empty;
     public DateTime UploadedAt { get; set; }
@@ -80,4 +81,16 @@ public class BeneficiaryReceiptDto
     public string Status { get; set; } = string.Empty;
     public string? ConfirmationNote { get; set; }
     public DateTime ConfirmedAt { get; set; }
+}
+
+public class DocumentIntegrityResultDto
+{
+    public int HandoverId { get; set; }
+    public int DocumentId { get; set; }
+    public string FileName { get; set; } = string.Empty;
+    public string? StoredHash { get; set; }
+    public string ComputedHash { get; set; } = string.Empty;
+    public bool IsValid { get; set; }
+    public DateTime VerifiedAtUtc { get; set; }
+    public string Message { get; set; } = string.Empty;
 }

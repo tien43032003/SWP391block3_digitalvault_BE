@@ -78,6 +78,7 @@ public class DigitalAssetService : IDigitalAssetService
                     AssetId = d.AssetId,
                     FileName = d.FileName,
                     FileType = d.FileType,
+                    FileHash = d.FileHash,
                     IsEncrypted = d.IsEncrypted,
                     UploadedBy = d.UploadedBy,
                     UploadedByName = d.UploadedByNavigation?.FullName ?? string.Empty,

@@ -218,6 +218,7 @@ public class BeneficiaryHandoverService : IBeneficiaryHandoverService
                     AssetId = d.AssetId,
                     FileName = d.FileName,
                     FileType = d.FileType,
+                    FileHash = d.FileHash,
                     IsEncrypted = d.IsEncrypted,
                     Status = d.Status,
                     UploadedAt = d.UploadedAt
@@ -238,26 +239,20 @@ public class BeneficiaryHandoverService : IBeneficiaryHandoverService
         var doc = await _beneficiaryRepository.GetAssetDocumentForCaseAsync(handoverId, documentId, cancellationToken)
             ?? throw new NotFoundException($"Asset document {documentId} not found for handover case {handoverId}.");
 
-        Stream stream;
-        try
+        var contentBytes = await ReadDecryptedDocumentBytesAsync(doc, cancellationToken);
+        var computedHash = ComputeSha256Hex(contentBytes);
+
+        if (!string.IsNullOrWhiteSpace(doc.FileHash)
+            && !string.Equals(doc.FileHash, computedHash, StringComparison.OrdinalIgnoreCase))
         {
-            var storedBytes = await _ownerFileStorageService.ReadFileAsync(doc.StoragePath, cancellationToken);
-            if (doc.IsEncrypted)
-            {
-                var keyId = _ownerEncryptionService.ExtractKeyId(storedBytes);
-                var key = await _assetDocumentRepository.GetKeyByIdAsync(keyId, cancellationToken)
-                    ?? throw new NotFoundException($"Encryption key {keyId} not found for asset document {documentId}.");
-                var decrypted = _ownerEncryptionService.Decrypt(storedBytes, key.EncryptedKey);
-                stream = new MemoryStream(decrypted);
-            }
-            else
-            {
-                stream = new MemoryStream(storedBytes);
-            }
-        }
-        catch (NotFoundException)
-        {
-            stream = await _fileStorageService.OpenReadAsync(doc.StoragePath, doc.IsEncrypted, cancellationToken);
+            await _auditLogService.RecordAsync(
+                beneficiaryId,
+                "Beneficiary_Document_Download",
+                "AssetDocument",
+                doc.DocumentId,
+                AuditResults.Failed,
+                cancellationToken);
+            throw new ConflictException("Tài liệu không khớp mã kiểm chứng SHA-256 (có dấu hiệu bị thay đổi hoặc hỏng dữ liệu).");
         }
 
         await _auditLogService.RecordAsync(
@@ -270,11 +265,80 @@ public class BeneficiaryHandoverService : IBeneficiaryHandoverService
 
         return new FileDownloadDto
         {
-            Content = stream,
+            Content = new MemoryStream(contentBytes),
             FileName = doc.FileName,
             ContentType = _fileStorageService.ResolveContentType(doc.FileName)
         };
     }
+
+    public async Task<DocumentIntegrityResultDto> VerifyAssetDocumentIntegrityAsync(
+        int handoverId,
+        int documentId,
+        CancellationToken cancellationToken = default)
+    {
+        var beneficiaryId = _currentUserService.RequireRole(RoleNames.Beneficiary);
+        await RequireOwnedCaseAsync(handoverId, beneficiaryId, "Beneficiary_Document_Verify_Integrity", cancellationToken);
+        await EnsureOtpVerifiedAsync(beneficiaryId, handoverId, "Beneficiary_Document_Verify_Integrity", cancellationToken);
+
+        var doc = await _beneficiaryRepository.GetAssetDocumentForCaseAsync(handoverId, documentId, cancellationToken)
+            ?? throw new NotFoundException($"Asset document {documentId} not found for handover case {handoverId}.");
+
+        var contentBytes = await ReadDecryptedDocumentBytesAsync(doc, cancellationToken);
+        var computedHash = ComputeSha256Hex(contentBytes);
+        var hasStoredHash = !string.IsNullOrWhiteSpace(doc.FileHash);
+        var isValid = hasStoredHash && string.Equals(doc.FileHash, computedHash, StringComparison.OrdinalIgnoreCase);
+
+        await _auditLogService.RecordAsync(
+            beneficiaryId,
+            "Beneficiary_Document_Verify_Integrity",
+            "AssetDocument",
+            doc.DocumentId,
+            isValid ? AuditResults.Success : AuditResults.Failed,
+            cancellationToken);
+
+        return new DocumentIntegrityResultDto
+        {
+            HandoverId = handoverId,
+            DocumentId = doc.DocumentId,
+            FileName = doc.FileName,
+            StoredHash = doc.FileHash,
+            ComputedHash = computedHash,
+            IsValid = isValid,
+            VerifiedAtUtc = DateTime.UtcNow,
+            Message = !hasStoredHash
+                ? "Tài liệu được tải lên trước khi bật kiểm chứng SHA-256 nên chưa có StoredHash để đối chiếu."
+                : isValid
+                    ? "Tài liệu toàn vẹn, khớp mã SHA-256 đã lưu khi tải lên."
+                    : "Cảnh báo: Mã SHA-256 không khớp với bản gốc đã lưu!"
+        };
+    }
+
+    private async Task<byte[]> ReadDecryptedDocumentBytesAsync(AssetDocument doc, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var storedBytes = await _ownerFileStorageService.ReadFileAsync(doc.StoragePath, cancellationToken);
+            if (!doc.IsEncrypted)
+            {
+                return storedBytes;
+            }
+
+            var keyId = _ownerEncryptionService.ExtractKeyId(storedBytes);
+            var key = await _assetDocumentRepository.GetKeyByIdAsync(keyId, cancellationToken)
+                ?? throw new NotFoundException($"Encryption key {keyId} not found for asset document {doc.DocumentId}.");
+            return _ownerEncryptionService.Decrypt(storedBytes, key.EncryptedKey);
+        }
+        catch (NotFoundException)
+        {
+            await using var fallbackStream = await _fileStorageService.OpenReadAsync(doc.StoragePath, doc.IsEncrypted, cancellationToken);
+            using var ms = new MemoryStream();
+            await fallbackStream.CopyToAsync(ms, cancellationToken);
+            return ms.ToArray();
+        }
+    }
+
+    private static string ComputeSha256Hex(byte[] bytes)
+        => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
     public async Task<BeneficiaryReceiptDto> ConfirmReceiptAsync(
         int handoverId,

@@ -67,6 +67,11 @@ public class OwnerContextService : IOwnerContextService
             throw new BadRequestException("Kho đã bị đóng, không thể thực hiện thay đổi.");
         }
 
+        if (requireActive && await _vaultRepository.HasHandoverLockAsync(vaultId, cancellationToken))
+        {
+            throw new ConflictException("Kho đã vào trạng thái bàn giao hoặc hoàn tất, không thể chỉnh sửa hoặc thu hồi tài sản và khóa mã hóa.");
+        }
+
         return vault;
     }
 
@@ -88,6 +93,11 @@ public class OwnerContextService : IOwnerContextService
         if (requireActiveVault && !string.Equals(asset.Vault.Status, DomainStatuses.Vault.Active, StringComparison.OrdinalIgnoreCase))
         {
             throw new BadRequestException("Kho chứa tài sản đã bị đóng, không thể thực hiện thao tác này.");
+        }
+
+        if (requireActiveVault && await _vaultRepository.HasHandoverLockAsync(asset.VaultId, cancellationToken))
+        {
+            throw new ConflictException("Kho đã vào trạng thái bàn giao hoặc hoàn tất, không thể chỉnh sửa hoặc thu hồi tài sản, tài liệu và khóa mã hóa.");
         }
 
         if (requireActiveAsset && !string.Equals(asset.Status, DomainStatuses.Asset.Active, StringComparison.OrdinalIgnoreCase))

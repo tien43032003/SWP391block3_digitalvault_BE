@@ -57,6 +57,14 @@ public class BeneficiaryHandoverCasesController : ControllerBase
         return File(file.Content, file.ContentType, file.FileName);
     }
 
+    [HttpGet("{handoverId:int}/documents/{documentId:int}/verify")]
+    [ProducesResponseType(typeof(DocumentIntegrityResultDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> VerifyAssetDocumentIntegrity(int handoverId, int documentId, CancellationToken cancellationToken)
+    {
+        var result = await _beneficiaryHandoverService.VerifyAssetDocumentIntegrityAsync(handoverId, documentId, cancellationToken);
+        return Ok(result);
+    }
+
     [HttpPost("{handoverId:int}/confirm-receipt")]
     [ProducesResponseType(typeof(BeneficiaryReceiptDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> ConfirmReceipt(
