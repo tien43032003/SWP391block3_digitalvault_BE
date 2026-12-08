@@ -25,6 +25,8 @@ public partial class HandoverRequest
 
     public virtual ICollection<HandoverCase> HandoverCases { get; set; } = new List<HandoverCase>();
 
+    public virtual ICollection<HandoverDispute> HandoverDisputes { get; set; } = new List<HandoverDispute>();
+
     public virtual ICollection<HandoverDocument> HandoverDocuments { get; set; } = new List<HandoverDocument>();
 
     public virtual ICollection<LegalVerification> LegalVerifications { get; set; } = new List<LegalVerification>();

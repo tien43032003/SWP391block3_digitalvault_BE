@@ -81,6 +81,11 @@ public class BeneficiaryHandoverService : IBeneficiaryHandoverService
 
         EnsureApprovedRequest(handoverCase);
 
+        if (handoverCase.Status == HandoverCaseStatuses.Frozen)
+        {
+            throw new ConflictException($"Handover case {handoverId} is currently frozen due to an active dispute.");
+        }
+
         var otpCode = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
         var expiresAtUtc = DateTime.UtcNow.Add(OtpChallengeTtl);
         var challenge = new OtpChallengeEntry(HashOtp(otpCode), expiresAtUtc, 0);
@@ -119,6 +124,11 @@ public class BeneficiaryHandoverService : IBeneficiaryHandoverService
         var handoverCase = await RequireOwnedCaseAsync(handoverId, beneficiaryId, "Beneficiary_Otp_Verify", cancellationToken);
 
         EnsureApprovedRequest(handoverCase);
+
+        if (handoverCase.Status == HandoverCaseStatuses.Frozen)
+        {
+            throw new ConflictException($"Handover case {handoverId} is currently frozen due to an active dispute.");
+        }
 
         var challengeKey = GetChallengeCacheKey(beneficiaryId, handoverId);
         if (!_memoryCache.TryGetValue<OtpChallengeEntry>(challengeKey, out var challenge) || challenge is null)
@@ -187,6 +197,11 @@ public class BeneficiaryHandoverService : IBeneficiaryHandoverService
         var handoverCase = await RequireOwnedCaseAsync(handoverId, beneficiaryId, "Beneficiary_View_Inheritance", cancellationToken);
         await EnsureOtpVerifiedAsync(beneficiaryId, handoverId, "Beneficiary_View_Inheritance", cancellationToken);
 
+        if (handoverCase.Status == HandoverCaseStatuses.Frozen)
+        {
+            throw new ConflictException($"Handover case {handoverId} is currently frozen due to an active dispute.");
+        }
+
         await _auditLogService.RecordAsync(
             beneficiaryId,
             "Beneficiary_View_Inheritance",
@@ -232,8 +247,13 @@ public class BeneficiaryHandoverService : IBeneficiaryHandoverService
         CancellationToken cancellationToken = default)
     {
         var beneficiaryId = _currentUserService.RequireRole(RoleNames.Beneficiary);
-        await RequireOwnedCaseAsync(handoverId, beneficiaryId, "Beneficiary_Document_Download", cancellationToken);
+        var handoverCase = await RequireOwnedCaseAsync(handoverId, beneficiaryId, "Beneficiary_Document_Download", cancellationToken);
         await EnsureOtpVerifiedAsync(beneficiaryId, handoverId, "Beneficiary_Document_Download", cancellationToken);
+
+        if (handoverCase.Status == HandoverCaseStatuses.Frozen)
+        {
+            throw new ConflictException($"Handover case {handoverId} is currently frozen due to an active dispute.");
+        }
 
         var doc = await _beneficiaryRepository.GetAssetDocumentForCaseAsync(handoverId, documentId, cancellationToken)
             ?? throw new NotFoundException($"Asset document {documentId} not found for handover case {handoverId}.");
@@ -286,6 +306,11 @@ public class BeneficiaryHandoverService : IBeneficiaryHandoverService
         await EnsureOtpVerifiedAsync(beneficiaryId, handoverId, "Beneficiary_Confirm_Receipt", cancellationToken);
 
         EnsureApprovedRequest(handoverCase);
+
+        if (handoverCase.Status == HandoverCaseStatuses.Frozen)
+        {
+            throw new ConflictException($"Handover case {handoverId} is currently frozen due to an active dispute.");
+        }
 
         if (handoverCase.Status == HandoverCaseStatuses.Completed
             || await _beneficiaryRepository.HasReceiptAsync(handoverId, beneficiaryId, cancellationToken))

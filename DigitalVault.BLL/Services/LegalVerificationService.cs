@@ -15,6 +15,7 @@ public class LegalVerificationService : ILegalVerificationService
     private readonly INotificationService _notificationService;
     private readonly IAuditLogService _auditLogService;
     private readonly ICurrentUserService _currentUserService;
+    private readonly IDisputeRepository _disputeRepository;
 
     public LegalVerificationService(
         IHandoverRequestRepository requestRepository,
@@ -22,7 +23,8 @@ public class LegalVerificationService : ILegalVerificationService
         IFileStorageService fileStorageService,
         INotificationService notificationService,
         IAuditLogService auditLogService,
-        ICurrentUserService currentUserService)
+        ICurrentUserService currentUserService,
+        IDisputeRepository disputeRepository)
     {
         _requestRepository = requestRepository;
         _verificationRepository = verificationRepository;
@@ -30,6 +32,7 @@ public class LegalVerificationService : ILegalVerificationService
         _notificationService = notificationService;
         _auditLogService = auditLogService;
         _currentUserService = currentUserService;
+        _disputeRepository = disputeRepository;
     }
 
     public async Task<List<HandoverRequestSummaryDto>> GetQueueAsync(string? status, CancellationToken cancellationToken = default)
@@ -86,6 +89,11 @@ public class LegalVerificationService : ILegalVerificationService
     {
         var verifierId = _currentUserService.RequireRole(RoleNames.Verifier);
         var request = await RequireSubmittedRequestAsync(requestId, verifierId, "LegalVerification_Approve", cancellationToken);
+
+        if (await _disputeRepository.HasOpenDisputeForRequestAsync(requestId, cancellationToken))
+        {
+            throw new ConflictException($"Handover request {requestId} has an active dispute and cannot be approved until resolved.");
+        }
 
         var now = DateTime.UtcNow;
         List<HandoverCase> createdCases = [];

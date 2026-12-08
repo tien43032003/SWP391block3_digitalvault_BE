@@ -31,7 +31,23 @@ public static class LegalVerificationStatuses
 public static class HandoverCaseStatuses
 {
     public const string InProgress = "In_Progress";
+    public const string Frozen = "Frozen";
     public const string Completed = "Completed";
+}
+
+public static class DisputeStatuses
+{
+    public const string Open = "Open";
+    public const string Voting = "Voting";
+    public const string Resolved = "Resolved";
+    public const string Dismissed = "Dismissed";
+}
+
+public static class DisputeDecisions
+{
+    public const string SupportDispute = "Support_Dispute";
+    public const string RejectDispute = "Reject_Dispute";
+    public const string Abstain = "Abstain";
 }
 
 public static class BeneficiaryReceiptStatuses

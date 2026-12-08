@@ -28,6 +28,8 @@ public partial class DigitalVaultDbContext : DbContext
 
     public virtual DbSet<DigitalSignature> DigitalSignatures { get; set; }
 
+    public virtual DbSet<DisputeVote> DisputeVotes { get; set; }
+
     public virtual DbSet<Vault> DigitalVaults { get; set; }
 
     public virtual DbSet<EncryptionKey> EncryptionKeys { get; set; }
@@ -35,6 +37,8 @@ public partial class DigitalVaultDbContext : DbContext
     public virtual DbSet<ExecutorAssignment> ExecutorAssignments { get; set; }
 
     public virtual DbSet<HandoverCase> HandoverCases { get; set; }
+
+    public virtual DbSet<HandoverDispute> HandoverDisputes { get; set; }
 
     public virtual DbSet<HandoverDocument> HandoverDocuments { get; set; }
 
@@ -601,6 +605,67 @@ public partial class DigitalVaultDbContext : DbContext
             entity.HasOne(d => d.User).WithMany(p => p.UserSubscriptions)
                 .HasForeignKey(d => d.UserId)
                 .HasConstraintName("FK_UserSub_Users");
+        });
+
+        modelBuilder.Entity<HandoverDispute>(entity =>
+        {
+            entity.HasKey(e => e.DisputeId);
+
+            entity.ToTable("HANDOVER_DISPUTES");
+
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetime())");
+            entity.Property(e => e.DisputeType)
+                .HasMaxLength(30)
+                .IsUnicode(false)
+                .HasDefaultValue("Other");
+            entity.Property(e => e.Reason).HasMaxLength(1000);
+            entity.Property(e => e.ResolutionNote).HasMaxLength(1000);
+            entity.Property(e => e.Status)
+                .HasMaxLength(20)
+                .IsUnicode(false)
+                .HasDefaultValue("Open");
+
+            entity.HasOne(d => d.Request).WithMany(p => p.HandoverDisputes)
+                .HasForeignKey(d => d.RequestId)
+                .HasConstraintName("FK_Disputes_Requests");
+
+            entity.HasOne(d => d.Handover).WithMany(p => p.HandoverDisputes)
+                .HasForeignKey(d => d.HandoverId)
+                .HasConstraintName("FK_Disputes_HandoverCases");
+
+            entity.HasOne(d => d.RaisedByNavigation).WithMany(p => p.RaisedHandoverDisputes)
+                .HasForeignKey(d => d.RaisedBy)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_Disputes_RaisedBy");
+
+            entity.HasOne(d => d.ResolvedByNavigation).WithMany(p => p.ResolvedHandoverDisputes)
+                .HasForeignKey(d => d.ResolvedBy)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_Disputes_ResolvedBy");
+        });
+
+        modelBuilder.Entity<DisputeVote>(entity =>
+        {
+            entity.HasKey(e => e.VoteId);
+
+            entity.ToTable("DISPUTE_VOTES");
+
+            entity.HasIndex(e => new { e.DisputeId, e.VoterId }, "UQ_DisputeVotes_Dispute_Voter").IsUnique();
+
+            entity.Property(e => e.Comment).HasMaxLength(500);
+            entity.Property(e => e.Decision)
+                .HasMaxLength(20)
+                .IsUnicode(false);
+            entity.Property(e => e.VotedAt).HasDefaultValueSql("(sysdatetime())");
+
+            entity.HasOne(d => d.Dispute).WithMany(p => p.DisputeVotes)
+                .HasForeignKey(d => d.DisputeId)
+                .HasConstraintName("FK_DisputeVotes_Disputes");
+
+            entity.HasOne(d => d.Voter).WithMany(p => p.DisputeVotes)
+                .HasForeignKey(d => d.VoterId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_DisputeVotes_Users");
         });
 
         OnModelCreatingPartial(modelBuilder);

@@ -66,6 +66,7 @@ public static class DomainStatuses
     public static class HandoverCase
     {
         public const string InProgress = "In_Progress";
+        public const string Frozen = "Frozen";
         public const string Completed = "Completed";
         public const string Cancelled = "Cancelled";
     }
