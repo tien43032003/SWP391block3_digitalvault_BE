@@ -15,6 +15,7 @@ public class AssetDocumentDto
     public int AssetId { get; set; }
     public string FileName { get; set; } = null!;
     public string FileType { get; set; } = null!;
+    public long FileSizeBytes { get; set; }
     public bool IsEncrypted { get; set; }
     public int UploadedBy { get; set; }
     public string UploadedByName { get; set; } = null!;

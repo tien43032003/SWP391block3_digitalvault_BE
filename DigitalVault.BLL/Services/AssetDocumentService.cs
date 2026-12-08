@@ -9,11 +9,16 @@ namespace DigitalVault.BLL.Services;
 
 public class AssetDocumentService : IAssetDocumentService
 {
-    private const long DefaultMaxStorageBytes = 1073741824L; // 1 GB
+    private const long FallbackDefaultMaxStorageBytes = 1073741824L; // 1 GB
+    private const long FallbackMaxFileSizeBytes = 26214400L; // 25 MB
+    private const string FallbackAllowedExtensions = ".pdf,.png,.jpg,.jpeg,.txt,.docx,.json";
+    private const string FallbackAllowedMimeTypes = "application/pdf,image/png,image/jpeg,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/json";
 
     private readonly IOwnerContextService _ownerContext;
     private readonly IAssetDocumentRepository _documentRepository;
     private readonly IUserRepository _userRepository;
+    private readonly ISystemConfigRepository _systemConfigRepository;
+    private readonly IAssetTypeRepository _assetTypeRepository;
     private readonly IEncryptionService _encryptionService;
     private readonly DigitalVault.BLL.Interfaces.IFileStorageService _fileStorageService;
 
@@ -21,12 +26,16 @@ public class AssetDocumentService : IAssetDocumentService
         IOwnerContextService ownerContext,
         IAssetDocumentRepository documentRepository,
         IUserRepository userRepository,
+        ISystemConfigRepository systemConfigRepository,
+        IAssetTypeRepository assetTypeRepository,
         IEncryptionService encryptionService,
         DigitalVault.BLL.Interfaces.IFileStorageService fileStorageService)
     {
         _ownerContext = ownerContext;
         _documentRepository = documentRepository;
         _userRepository = userRepository;
+        _systemConfigRepository = systemConfigRepository;
+        _assetTypeRepository = assetTypeRepository;
         _encryptionService = encryptionService;
         _fileStorageService = fileStorageService;
     }
@@ -67,7 +76,11 @@ public class AssetDocumentService : IAssetDocumentService
         }
 
         var plan = await _userRepository.GetEffectivePlanAsync(ownerId, cancellationToken);
-        var maxStorageBytes = plan?.MaxStorageBytes ?? DefaultMaxStorageBytes;
+        var defaultMaxStorage = await _systemConfigRepository.GetLongValueAsync(
+            SystemConfigKeys.StorageDefaultMaxBytes,
+            FallbackDefaultMaxStorageBytes,
+            cancellationToken);
+        var maxStorageBytes = plan?.MaxStorageBytes ?? defaultMaxStorage;
         var activePaths = await _documentRepository.GetActiveStoragePathsByOwnerAsync(ownerId, cancellationToken);
         var usedBytes = _fileStorageService.GetTotalSize(activePaths);
 
@@ -75,6 +88,8 @@ public class AssetDocumentService : IAssetDocumentService
         {
             throw new BadRequestException("Dung lượng lưu trữ vượt quá hạn mức gói dịch vụ hiện tại.");
         }
+
+        await ValidateUploadPolicyAsync(asset, cleanFileName, command.ContentType, command.FileSize, cancellationToken);
 
         var activeKey = await GetOrCreateActiveKeyAsync(asset.AssetId, cancellationToken);
 
@@ -112,6 +127,7 @@ public class AssetDocumentService : IAssetDocumentService
             FileName = cleanFileName,
             FileType = fileType,
             StoragePath = relativePath,
+            FileSizeBytes = plaintext.Length,
             IsEncrypted = true,
             UploadedBy = ownerId,
             Status = DomainStatuses.Document.Active,
@@ -225,6 +241,70 @@ public class AssetDocumentService : IAssetDocumentService
         return document;
     }
 
+    private async Task ValidateUploadPolicyAsync(
+        DigitalAsset asset,
+        string cleanFileName,
+        string? contentType,
+        long fileSize,
+        CancellationToken cancellationToken)
+    {
+        var assetType = asset.AssetTypeNavigation;
+        if (assetType == null && asset.AssetTypeId.HasValue)
+        {
+            assetType = await _assetTypeRepository.GetByIdAsync(asset.AssetTypeId.Value, cancellationToken);
+        }
+        if (assetType == null && !string.IsNullOrWhiteSpace(asset.AssetType))
+        {
+            assetType = await _assetTypeRepository.GetByCodeAsync(asset.AssetType, cancellationToken);
+        }
+
+        var defaultMaxFileSize = await _systemConfigRepository.GetLongValueAsync(
+            SystemConfigKeys.UploadMaxFileSizeBytes,
+            FallbackMaxFileSizeBytes,
+            cancellationToken);
+        var effectiveMaxFileSize = assetType?.MaxFileSizeBytes ?? defaultMaxFileSize;
+        if (effectiveMaxFileSize > 0 && fileSize > effectiveMaxFileSize)
+        {
+            throw new BadRequestException($"Kích thước tệp tin vượt quá giới hạn tối đa cho phép ({effectiveMaxFileSize} bytes).");
+        }
+
+        var allowedExtRaw = assetType != null && assetType.IsActive
+            ? assetType.AllowedExtensions
+            : await _systemConfigRepository.GetStringValueAsync(
+                SystemConfigKeys.UploadDefaultAllowedExtensions,
+                FallbackAllowedExtensions,
+                cancellationToken);
+
+        var allowedMimeRaw = assetType != null && assetType.IsActive
+            ? assetType.AllowedMimeTypes
+            : await _systemConfigRepository.GetStringValueAsync(
+                SystemConfigKeys.UploadDefaultAllowedMimeTypes,
+                FallbackAllowedMimeTypes,
+                cancellationToken);
+
+        var ext = Path.GetExtension(cleanFileName).ToLowerInvariant();
+        var allowedExts = allowedExtRaw
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(e => e.StartsWith('.') ? e.ToLowerInvariant() : "." + e.ToLowerInvariant())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        if (allowedExts.Count > 0 && (string.IsNullOrWhiteSpace(ext) || !allowedExts.Contains(ext)))
+        {
+            throw new BadRequestException($"Định dạng tệp '{ext}' không được phép cho loại tài sản '{assetType?.TypeName ?? asset.AssetType}'. Cho phép: {string.Join(", ", allowedExts)}.");
+        }
+
+        var normalizedMime = string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType.Trim().ToLowerInvariant();
+        var allowedMimes = allowedMimeRaw
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(m => m.ToLowerInvariant())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        if (allowedMimes.Count > 0 && !string.Equals(normalizedMime, "application/octet-stream", StringComparison.OrdinalIgnoreCase) && !allowedMimes.Contains(normalizedMime))
+        {
+            throw new BadRequestException($"Kiểu nội dung MIME '{normalizedMime}' không được phép cho loại tài sản '{assetType?.TypeName ?? asset.AssetType}'.");
+        }
+    }
+
     private static AssetDocumentDto MapToDto(AssetDocument document)
         => new()
         {
@@ -232,6 +312,7 @@ public class AssetDocumentService : IAssetDocumentService
             AssetId = document.AssetId,
             FileName = document.FileName,
             FileType = document.FileType,
+            FileSizeBytes = document.FileSizeBytes,
             IsEncrypted = document.IsEncrypted,
             UploadedBy = document.UploadedBy,
             UploadedByName = document.UploadedByNavigation?.FullName ?? string.Empty,
