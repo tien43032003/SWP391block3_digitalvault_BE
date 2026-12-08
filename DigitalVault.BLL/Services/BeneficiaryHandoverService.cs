@@ -27,6 +27,7 @@ public class BeneficiaryHandoverService : IBeneficiaryHandoverService
     private readonly IAuditLogService _auditLogService;
     private readonly ICurrentUserService _currentUserService;
     private readonly IMemoryCache _memoryCache;
+    private readonly IExecutorAssignmentRepository _executorAssignmentRepository;
 
     public BeneficiaryHandoverService(
         IBeneficiaryHandoverRepository beneficiaryRepository,
@@ -38,7 +39,8 @@ public class BeneficiaryHandoverService : IBeneficiaryHandoverService
         INotificationService notificationService,
         IAuditLogService auditLogService,
         ICurrentUserService currentUserService,
-        IMemoryCache memoryCache)
+        IMemoryCache memoryCache,
+        IExecutorAssignmentRepository executorAssignmentRepository)
     {
         _beneficiaryRepository = beneficiaryRepository;
         _fileStorageService = fileStorageService;
@@ -50,6 +52,7 @@ public class BeneficiaryHandoverService : IBeneficiaryHandoverService
         _auditLogService = auditLogService;
         _currentUserService = currentUserService;
         _memoryCache = memoryCache;
+        _executorAssignmentRepository = executorAssignmentRepository;
     }
 
     public async Task<List<BeneficiaryCaseSummaryDto>> GetMyCasesAsync(CancellationToken cancellationToken = default)
@@ -341,6 +344,16 @@ public class BeneficiaryHandoverService : IBeneficiaryHandoverService
             {
                 handoverCase.Request.Status = HandoverRequestStatuses.Completed;
                 handoverCase.Request.CompletedAt = now;
+
+                var executorAssignment = await _executorAssignmentRepository.GetLatestForVaultExecutorAsync(
+                    handoverCase.Request.VaultId,
+                    handoverCase.Request.ExecutorId,
+                    cancellationToken);
+                if (executorAssignment != null && executorAssignment.RewardStatus == ExecutorRewardStatuses.Unpaid)
+                {
+                    executorAssignment.RewardStatus = ExecutorRewardStatuses.Eligible;
+                }
+
                 await _beneficiaryRepository.SaveChangesAsync(cancellationToken);
             }
 

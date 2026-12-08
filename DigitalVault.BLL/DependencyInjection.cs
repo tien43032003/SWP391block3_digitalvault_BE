@@ -33,6 +33,7 @@ public static class DependencyInjection
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<IAuditLogService, AuditLogService>();
         services.AddScoped<IDisputeService, DisputeService>();
+        services.AddScoped<IExecutorAssignmentService, ExecutorAssignmentService>();
         services.AddScoped<IExecutorHandoverService, ExecutorHandoverService>();
         services.AddScoped<ILegalVerificationService, LegalVerificationService>();
         services.AddScoped<IBeneficiaryHandoverService, BeneficiaryHandoverService>();

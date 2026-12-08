@@ -50,6 +50,20 @@ public static class DisputeDecisions
     public const string Abstain = "Abstain";
 }
 
+public static class ExecutorFeeTypes
+{
+    public const string None = "None";
+    public const string Fixed = "Fixed";
+    public const string Percentage = "Percentage";
+}
+
+public static class ExecutorRewardStatuses
+{
+    public const string Unpaid = "Unpaid";
+    public const string Eligible = "Eligible";
+    public const string Paid = "Paid";
+}
+
 public static class BeneficiaryReceiptStatuses
 {
     public const string Confirmed = "Confirmed";

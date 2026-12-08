@@ -15,6 +15,20 @@ public partial class ExecutorAssignment
 
     public DateTime AssignedAt { get; set; }
 
+    public bool CanSubmitHandover { get; set; } = true;
+
+    public bool CanUploadDocuments { get; set; } = true;
+
+    public string FeeType { get; set; } = "None";
+
+    public decimal FeeAmount { get; set; }
+
+    public string? RewardNote { get; set; }
+
+    public string RewardStatus { get; set; } = "Unpaid";
+
+    public DateTime? RespondedAt { get; set; }
+
     public virtual User Executor { get; set; } = null!;
 
     public virtual Vault Vault { get; set; } = null!;

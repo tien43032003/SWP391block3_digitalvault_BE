@@ -148,15 +148,15 @@ public partial class DigitalVaultDbContext : DbContext
             entity.Property(e => e.Allocation)
                 .HasDefaultValue(10000m)
                 .HasColumnType("decimal(5, 2)");
-            entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetime())");
             entity.Property(e => e.RelationshipType)
                 .HasMaxLength(50)
                 .HasDefaultValue("Other");
+            entity.Property(e => e.Tier).HasDefaultValue(4);
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetime())");
             entity.Property(e => e.Status)
                 .HasMaxLength(20)
                 .IsUnicode(false)
                 .HasDefaultValue("Active");
-            entity.Property(e => e.Tier).HasDefaultValue(4);
             entity.Property(e => e.UpdatedAt).HasDefaultValueSql("(sysdatetime())");
 
             entity.HasOne(d => d.Asset).WithMany(p => p.BeneficiaryAssignments)
@@ -296,6 +296,18 @@ public partial class DigitalVaultDbContext : DbContext
             entity.ToTable("EXECUTOR_ASSIGNMENTS");
 
             entity.Property(e => e.AssignedAt).HasDefaultValueSql("(sysdatetime())");
+            entity.Property(e => e.CanSubmitHandover).HasDefaultValue(true);
+            entity.Property(e => e.CanUploadDocuments).HasDefaultValue(true);
+            entity.Property(e => e.FeeAmount).HasColumnType("decimal(18, 2)");
+            entity.Property(e => e.FeeType)
+                .HasMaxLength(20)
+                .IsUnicode(false)
+                .HasDefaultValue("None");
+            entity.Property(e => e.RewardNote).HasMaxLength(500);
+            entity.Property(e => e.RewardStatus)
+                .HasMaxLength(20)
+                .IsUnicode(false)
+                .HasDefaultValue("Unpaid");
             entity.Property(e => e.Status)
                 .HasMaxLength(20)
                 .IsUnicode(false)

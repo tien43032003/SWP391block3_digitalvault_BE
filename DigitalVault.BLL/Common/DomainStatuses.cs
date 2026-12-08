@@ -50,8 +50,10 @@ public static class DomainStatuses
     {
         public const string Pending = "Pending";
         public const string Accepted = "Accepted";
+        public const string Declined = "Declined";
         public const string Active = "Active";
         public const string AutoAssigned = "AutoAssigned";
+        public const string Revoked = "Revoked";
     }
 
     public static class HandoverRequest
