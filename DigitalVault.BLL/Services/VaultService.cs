@@ -276,7 +276,7 @@ public sealed class VaultService(
 
     private void RequireSignature(UploadFile file, byte[]? signature, int signer)
     {
-        if (!protection.Verify(file.Content, signature, signer)) throw new WorkflowException(400, "Chữ ký số không hợp lệ, chứng thư không tin cậy hoặc hết hạn, hoặc chưa cấu hình chứng thư người ký.");
+        if (!protection.Accepts(file.Content, signature, signer)) throw new WorkflowException(400, "Chữ ký số không hợp lệ, chứng thư không tin cậy hoặc hết hạn, hoặc chưa cấu hình chứng thư người ký.");
     }
     private Task<string> Store(UploadFile file, int signer, byte[]? signature, CancellationToken ct, string? purpose = null) =>
         store.Write(protection.Encrypt(new ProtectedDocument(file, signer, signature, purpose)), ct);
@@ -317,7 +317,7 @@ public sealed class VaultService(
             asset.UpdatedAt = RecordVersion.Next(asset.UpdatedAt); asset.Vault.UpdatedAt = RecordVersion.Next(asset.Vault.UpdatedAt);
             Audit(user, "UploadAssetDocument", "DigitalAsset", assetId, "Alive_Signed");
             await repository.Save(ct); // Truyền true cho IsEncrypted và true cho SignatureValid
-            return new(doc.DocumentId, doc.FileName, doc.FileType, true, true);
+            return new(doc.DocumentId, doc.FileName, doc.FileType, true, signature is null ? null : true);
         }
         catch { await store.Delete(path); throw; }
     }
@@ -404,7 +404,7 @@ public sealed class VaultService(
         Audit(user, "StartHandover", "HandoverRequest", request, "Success"); await repository.Save(ct);
     }
 
-    public async Task Complete(int user, int request, UploadFile file, byte[] signature, CancellationToken ct)
+    public async Task Complete(int user, int request, UploadFile file, byte[]? signature, CancellationToken ct)
     {
         var r = await Executed(user, request, ct);
         if (r.Status != "Approved" && r.Status != "In_Progress") throw new WorkflowException(409, "Hồ sơ phải đã được duyệt hoặc đang thực hiện.");

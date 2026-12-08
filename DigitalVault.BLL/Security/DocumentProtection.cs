@@ -7,6 +7,8 @@ namespace DigitalVault.BLL.Security;
 public sealed class SecurityOptions
 {
     public string EncryptionKey { get; set; } = "";
+    // Tắt tạm thời (Security:RequireSignature=false) để demo khi người dùng chưa có khóa ký
+    public bool RequireSignature { get; set; } = true;
     public Dictionary<int, string> SignerCertificates { get; set; } = new();
     public List<string> TrustedRootCertificates { get; set; } = new();
 }
@@ -20,6 +22,10 @@ public sealed class DocumentProtection(SecurityOptions options)
         { throw new WorkflowException(409, "Stored document failed integrity validation."); }
         catch (IOException) { throw new WorkflowException(503, "Stored document is unavailable. Retry after storage is restored."); }
     }
+    public bool SignatureRequired => options.RequireSignature;
+    // Không gửi chữ ký chỉ được chấp nhận khi công tắc tắt; đã gửi thì luôn phải đúng
+    public bool Accepts(byte[] content, byte[]? signature, int signer) =>
+        signature is null ? !options.RequireSignature : Verify(content, signature, signer);
     public bool Verify(byte[] content, byte[]? signature, int signer)
     {
         if (signature is null || signature.Length == 0 || content is null || content.Length == 0) return false;

@@ -42,13 +42,13 @@ public abstract class VaultController : ControllerBase
 public sealed class OwnerUploadForm
 {
     [Required] public IFormFile File { get; set; } = null!;
-    [Required] public IFormFile Signature { get; set; } = null!;
+    public IFormFile? Signature { get; set; }
     [Range(1, int.MaxValue)] public int? BeneficiaryId { get; set; }
 }
 public sealed class CompletionForm
 {
     [Required] public IFormFile File { get; set; } = null!;
-    [Required] public IFormFile Signature { get; set; } = null!;
+    public IFormFile? Signature { get; set; }
 }
 public sealed class HandoverUploadForm
 {
@@ -144,7 +144,7 @@ public sealed class ExecutorController(VaultService service) : VaultController
     [HttpPost("{requestId:int}/complete"), RequestSizeLimit(11 * 1024 * 1024)]
     public async Task<IActionResult> Complete(int requestId, [FromForm] CompletionForm form, CancellationToken ct)
     {
-        await service.Complete(UserId, requestId, await ReadUpload(form.File, ct), (await ReadSignature(form.Signature, ct))!, ct); return NoContent();
+        await service.Complete(UserId, requestId, await ReadUpload(form.File, ct), await ReadSignature(form.Signature, ct), ct); return NoContent();
     }
 
     [HttpPost("{requestId:int}/start")]

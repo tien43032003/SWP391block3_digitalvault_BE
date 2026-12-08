@@ -601,10 +601,10 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         if (r.Status != "Pending_Legal" || v.Status != "Pending" || r.LegalVerifications.Where(x => x.Status == "Pending").Any(x => x.VerifierId != user)) throw new WorkflowException(409, "Hồ sơ không còn chờ bạn thẩm định.");
         if (decision is "Approved" or "Rejected" && (file is not null || signature is not null))
         {
-            if (file is null || signature is null)
+            if (file is null || (signature is null && protection.SignatureRequired))
                 throw new WorkflowException(400, "Vui lòng tải lên tệp quyết định thẩm định kèm chữ ký số (.sig).");
             ValidateReceiptFile(file);
-            if (!protection.Verify(file.Content, signature, user))
+            if (!protection.Accepts(file.Content, signature, user))
                 throw new WorkflowException(400, "Chữ ký số của người thẩm định pháp lý không hợp lệ, chứng thư số hết hạn hoặc không khớp với tệp quyết định thẩm định.");
         }
         if (decision == "Approved")
@@ -619,7 +619,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
             foreach (var d in r.Vault.DigitalAssets.Where(a => r.HandoverCases.Any(c => c.Assignment.AssetId == a.AssetId)).SelectMany(a => a.AssetDocuments).Where(d => d.Status is "Active" or "Pending_Legal"))
             {
                 var content = await Read(d.StoragePath, ct);
-                if (d.Status == "Active" && content.SignatureValid != true) throw new WorkflowException(409, "Chữ ký số trên giấy tờ của chủ sở hữu không còn hợp lệ.");
+                if (d.Status == "Active" && (content.SignatureValid ?? !protection.SignatureRequired) != true) throw new WorkflowException(409, "Chữ ký số trên giấy tờ của chủ sở hữu không còn hợp lệ.");
             }
             foreach (var d in r.HandoverDocuments) _ = await Read(d.StoragePath, ct);
             r.Status = "Approved";
@@ -634,7 +634,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         }
         else r.Status = decision == "Additional_Info" ? "Additional_Info" : "Rejected";
         string? storedPath = null;
-        if (decision is "Approved" or "Rejected" && file is not null && signature is not null)
+        if (decision is "Approved" or "Rejected" && file is not null)
         {
             var purpose = decision == "Approved" ? "LegalApproval" : "LegalRejection";
             var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature, purpose));
@@ -714,12 +714,12 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
             catch (System.Text.DecoderFallbackException) { throw new WorkflowException(400, "Tệp văn bản phải dùng mã hoá UTF-8."); }
         }
     }
-    public async Task<ReceiptDto> ConfirmReceipt(int user, int id, ReceiptInput input, UploadFile file, byte[] signature, CancellationToken ct)
+    public async Task<ReceiptDto> ConfirmReceipt(int user, int id, ReceiptInput input, UploadFile file, byte[]? signature, CancellationToken ct)
     {
         Validate(input); var c = await BeneficiaryCase(user, id, ct);
         if (c.Status != "Completed" || c.Request.Status != "Completed" || c.BeneficiaryReceipts.Any()) throw new WorkflowException(409, "Chỉ xác nhận được hồ sơ đã hoàn tất và chưa nhận.");
         ValidateReceiptFile(file);
-        if (!protection.Verify(file.Content, signature, user))
+        if (!protection.Accepts(file.Content, signature, user))
             throw new WorkflowException(400, "Chữ ký số không hợp lệ, chứng thư số hết hạn hoặc không khớp với tệp biên nhận.");
         var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature, "BeneficiaryReceipt"));
         var path = await store.Write(protectedBytes, ct);

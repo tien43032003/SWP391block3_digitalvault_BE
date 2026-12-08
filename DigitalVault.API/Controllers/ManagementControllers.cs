@@ -146,7 +146,7 @@ public sealed class LegalController(ManagementService service) : VaultController
             var sigField = form.Files.GetFile("Signature") ?? form.Files.GetFile("signature");
             var upload = fileField is null ? null : await ReadUpload(fileField, ct);
             var sig = await ReadSignature(sigField, ct);
-            if ((upload is not null && sig is null) || (upload is null && sig is not null))
+            if (upload is null && sig is not null)
                 throw new WorkflowException(400, "Vui lòng tải lên đầy đủ cả tệp quyết định thẩm định và tệp chữ ký số (.sig).");
             return await service.Review(UserId, requestId, decision, new ReviewInput(comment), upload, sig, ct);
         }
@@ -166,7 +166,7 @@ public sealed class LegalDecisionForm
 public sealed class BeneficiaryReceiptForm
 {
     [System.ComponentModel.DataAnnotations.Required] public IFormFile File { get; set; } = null!;
-    [System.ComponentModel.DataAnnotations.Required] public IFormFile Signature { get; set; } = null!;
+    public IFormFile? Signature { get; set; }
     [System.ComponentModel.DataAnnotations.StringLength(2000)] public string? Note { get; set; }
 }
 
@@ -178,7 +178,7 @@ public sealed class BeneficiaryHandoverController(IBeneficiaryService service) :
     [HttpGet("{handoverId:int}/documents/{documentId:int}/content")] public async Task<IActionResult> Document(int handoverId, int documentId, CancellationToken ct) => ContentFile(await service.Document(UserId, SessionId, handoverId, documentId, ct));
     [HttpPost("{handoverId:int}/receipt"), RequestSizeLimit(11 * 1024 * 1024)]
     public async Task<ReceiptDto> Receipt(int handoverId, [FromForm] BeneficiaryReceiptForm form, CancellationToken ct) =>
-        await service.Confirm(UserId, SessionId, handoverId, new ReceiptInput(form.Note), await ReadUpload(form.File, ct), (await ReadSignature(form.Signature, ct))!, ct);
+        await service.Confirm(UserId, SessionId, handoverId, new ReceiptInput(form.Note), await ReadUpload(form.File, ct), await ReadSignature(form.Signature, ct), ct);
     [HttpGet("{handoverId:int}/receipt")] public Task<ReceiptDto> ReadReceipt(int handoverId, CancellationToken ct) => service.Receipt(UserId, SessionId, handoverId, ct);
     [HttpGet("{handoverId:int}/documents")] public Task<IReadOnlyList<DocumentDto>> Documents(int handoverId, CancellationToken ct) => service.Documents(UserId, SessionId, handoverId, ct);
 }
