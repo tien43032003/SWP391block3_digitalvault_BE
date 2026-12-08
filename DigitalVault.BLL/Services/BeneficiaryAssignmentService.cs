@@ -91,6 +91,8 @@ public class BeneficiaryAssignmentService : IBeneficiaryAssignmentService
             AssetId = assetId,
             BeneficiaryId = dto.BeneficiaryId,
             Allocation = dto.Allocation,
+            RelationshipType = string.IsNullOrWhiteSpace(dto.RelationshipType) ? "Other" : dto.RelationshipType.Trim(),
+            Tier = dto.Tier,
             Status = DomainStatuses.Assignment.Active,
             CreatedAt = now,
             UpdatedAt = now
@@ -121,6 +123,14 @@ public class BeneficiaryAssignmentService : IBeneficiaryAssignmentService
         }
 
         assignment.Allocation = dto.Allocation;
+        if (!string.IsNullOrWhiteSpace(dto.RelationshipType))
+        {
+            assignment.RelationshipType = dto.RelationshipType.Trim();
+        }
+        if (dto.Tier.HasValue)
+        {
+            assignment.Tier = dto.Tier.Value;
+        }
         assignment.UpdatedAt = DateTime.UtcNow;
 
         await _assignmentRepository.UpdateAsync(assignment, cancellationToken);
@@ -197,6 +207,8 @@ public class BeneficiaryAssignmentService : IBeneficiaryAssignmentService
             BeneficiaryName = assignment.Beneficiary.FullName,
             BeneficiaryEmail = assignment.Beneficiary.Email,
             Allocation = assignment.Allocation,
+            RelationshipType = assignment.RelationshipType,
+            Tier = assignment.Tier,
             Status = assignment.Status,
             CreatedAt = assignment.CreatedAt,
             UpdatedAt = assignment.UpdatedAt

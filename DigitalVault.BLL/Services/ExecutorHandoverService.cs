@@ -15,6 +15,7 @@ public class ExecutorHandoverService : IExecutorHandoverService
     private readonly INotificationService _notificationService;
     private readonly IAuditLogService _auditLogService;
     private readonly ICurrentUserService _currentUserService;
+    private readonly IExecutorAssignmentRepository _executorAssignmentRepository;
 
     public ExecutorHandoverService(
         IHandoverRequestRepository requestRepository,
@@ -22,7 +23,8 @@ public class ExecutorHandoverService : IExecutorHandoverService
         IFileStorageService fileStorageService,
         INotificationService notificationService,
         IAuditLogService auditLogService,
-        ICurrentUserService currentUserService)
+        ICurrentUserService currentUserService,
+        IExecutorAssignmentRepository executorAssignmentRepository)
     {
         _requestRepository = requestRepository;
         _userRepository = userRepository;
@@ -30,6 +32,7 @@ public class ExecutorHandoverService : IExecutorHandoverService
         _notificationService = notificationService;
         _auditLogService = auditLogService;
         _currentUserService = currentUserService;
+        _executorAssignmentRepository = executorAssignmentRepository;
     }
 
     public async Task<List<HandoverRequestSummaryDto>> GetMyRequestsAsync(string? status, CancellationToken cancellationToken = default)
@@ -67,6 +70,12 @@ public class ExecutorHandoverService : IExecutorHandoverService
         var request = await RequireOwnedRequestAsync(requestId, executorId, cancellationToken);
 
         EnsureEditableStatus(request);
+
+        var assignment = await _executorAssignmentRepository.GetLatestForVaultExecutorAsync(request.VaultId, executorId, cancellationToken);
+        if (assignment != null && !assignment.CanUploadDocuments)
+        {
+            throw new ForbiddenException("Your executor assignment does not permit uploading handover documents.");
+        }
 
         var safeFileName = Path.GetFileName(fileName);
         if (string.IsNullOrWhiteSpace(safeFileName))
@@ -173,6 +182,12 @@ public class ExecutorHandoverService : IExecutorHandoverService
         var request = await RequireOwnedRequestAsync(requestId, executorId, cancellationToken);
 
         EnsureEditableStatus(request);
+
+        var assignment = await _executorAssignmentRepository.GetLatestForVaultExecutorAsync(request.VaultId, executorId, cancellationToken);
+        if (assignment != null && !assignment.CanSubmitHandover)
+        {
+            throw new ForbiddenException("Your executor assignment does not permit submitting handover requests.");
+        }
 
         if (request.HandoverDocuments.Count == 0)
         {

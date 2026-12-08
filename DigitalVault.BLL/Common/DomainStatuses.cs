@@ -50,8 +50,10 @@ public static class DomainStatuses
     {
         public const string Pending = "Pending";
         public const string Accepted = "Accepted";
+        public const string Declined = "Declined";
         public const string Active = "Active";
         public const string AutoAssigned = "AutoAssigned";
+        public const string Revoked = "Revoked";
     }
 
     public static class HandoverRequest
@@ -66,6 +68,7 @@ public static class DomainStatuses
     public static class HandoverCase
     {
         public const string InProgress = "In_Progress";
+        public const string Frozen = "Frozen";
         public const string Completed = "Completed";
         public const string Cancelled = "Cancelled";
     }
