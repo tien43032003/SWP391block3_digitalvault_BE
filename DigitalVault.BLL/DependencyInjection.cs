@@ -26,6 +26,9 @@ public static class DependencyInjection
         services.AddScoped<IBeneficiaryAssignmentService, BeneficiaryAssignmentService>();
         services.AddScoped<IAssetDocumentService, AssetDocumentService>();
         services.AddScoped<IHandoverRequestService, HandoverRequestService>();
+        services.AddScoped<IAssetTypeService, AssetTypeService>();
+        services.AddScoped<ISystemConfigService, SystemConfigService>();
+        services.AddScoped<IAssetCoOwnerService, AssetCoOwnerService>();
 
         // Executor, Verifier, Beneficiary, Notifications & Audit
         services.AddSingleton<DigitalVault.BLL.Services.IFileStorageService, FileStorageService>();

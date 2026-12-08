@@ -12,15 +12,18 @@ public class VaultService : IVaultService
     private readonly IOwnerContextService _ownerContext;
     private readonly IVaultRepository _vaultRepository;
     private readonly IUserRepository _userRepository;
+    private readonly ISystemConfigRepository _systemConfigRepository;
 
     public VaultService(
         IOwnerContextService ownerContext,
         IVaultRepository vaultRepository,
-        IUserRepository userRepository)
+        IUserRepository userRepository,
+        ISystemConfigRepository systemConfigRepository)
     {
         _ownerContext = ownerContext;
         _vaultRepository = vaultRepository;
         _userRepository = userRepository;
+        _systemConfigRepository = systemConfigRepository;
     }
 
     public async Task<IReadOnlyList<VaultDto>> GetMyVaultsAsync(string? status, CancellationToken cancellationToken = default)
@@ -60,8 +63,10 @@ public class VaultService : IVaultService
                 {
                     AssetId = a.AssetId,
                     VaultId = a.VaultId,
+                    AssetTypeId = a.AssetTypeId,
                     AssetName = a.AssetName,
                     AssetType = a.AssetType,
+                    MetadataJson = a.MetadataJson,
                     Description = a.Description,
                     Status = a.Status,
                     CreatedAt = a.CreatedAt,
@@ -76,7 +81,8 @@ public class VaultService : IVaultService
         var ownerId = await _ownerContext.GetCurrentOwnerIdAsync(cancellationToken);
 
         var plan = await _userRepository.GetEffectivePlanAsync(ownerId, cancellationToken);
-        var maxVaults = plan?.MaxVaults ?? 1;
+        var defaultMaxVaults = await _systemConfigRepository.GetIntValueAsync(SystemConfigKeys.HandoverMaxVaultsDefault, 1, cancellationToken);
+        var maxVaults = plan?.MaxVaults ?? defaultMaxVaults;
         var currentActiveCount = await _vaultRepository.CountNonClosedByOwnerAsync(ownerId, cancellationToken);
 
         if (currentActiveCount >= maxVaults)
