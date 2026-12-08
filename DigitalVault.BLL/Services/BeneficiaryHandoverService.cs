@@ -4,6 +4,7 @@ using DigitalVault.BLL.Common;
 using DigitalVault.BLL.DTOs.Beneficiary;
 using DigitalVault.BLL.DTOs.Common;
 using DigitalVault.BLL.Exceptions;
+using DigitalVault.BLL.Interfaces;
 using DigitalVault.DAL.Entities;
 using DigitalVault.DAL.Repositories;
 using Microsoft.Extensions.Caching.Memory;
@@ -18,6 +19,9 @@ public class BeneficiaryHandoverService : IBeneficiaryHandoverService
 
     private readonly IBeneficiaryHandoverRepository _beneficiaryRepository;
     private readonly IFileStorageService _fileStorageService;
+    private readonly DigitalVault.BLL.Interfaces.IFileStorageService _ownerFileStorageService;
+    private readonly IEncryptionService _ownerEncryptionService;
+    private readonly IAssetDocumentRepository _assetDocumentRepository;
     private readonly IEmailService _emailService;
     private readonly INotificationService _notificationService;
     private readonly IAuditLogService _auditLogService;
@@ -27,6 +31,9 @@ public class BeneficiaryHandoverService : IBeneficiaryHandoverService
     public BeneficiaryHandoverService(
         IBeneficiaryHandoverRepository beneficiaryRepository,
         IFileStorageService fileStorageService,
+        DigitalVault.BLL.Interfaces.IFileStorageService ownerFileStorageService,
+        IEncryptionService ownerEncryptionService,
+        IAssetDocumentRepository assetDocumentRepository,
         IEmailService emailService,
         INotificationService notificationService,
         IAuditLogService auditLogService,
@@ -35,6 +42,9 @@ public class BeneficiaryHandoverService : IBeneficiaryHandoverService
     {
         _beneficiaryRepository = beneficiaryRepository;
         _fileStorageService = fileStorageService;
+        _ownerFileStorageService = ownerFileStorageService;
+        _ownerEncryptionService = ownerEncryptionService;
+        _assetDocumentRepository = assetDocumentRepository;
         _emailService = emailService;
         _notificationService = notificationService;
         _auditLogService = auditLogService;
@@ -228,7 +238,27 @@ public class BeneficiaryHandoverService : IBeneficiaryHandoverService
         var doc = await _beneficiaryRepository.GetAssetDocumentForCaseAsync(handoverId, documentId, cancellationToken)
             ?? throw new NotFoundException($"Asset document {documentId} not found for handover case {handoverId}.");
 
-        var stream = await _fileStorageService.OpenReadAsync(doc.StoragePath, doc.IsEncrypted, cancellationToken);
+        Stream stream;
+        try
+        {
+            var storedBytes = await _ownerFileStorageService.ReadFileAsync(doc.StoragePath, cancellationToken);
+            if (doc.IsEncrypted)
+            {
+                var keyId = _ownerEncryptionService.ExtractKeyId(storedBytes);
+                var key = await _assetDocumentRepository.GetKeyByIdAsync(keyId, cancellationToken)
+                    ?? throw new NotFoundException($"Encryption key {keyId} not found for asset document {documentId}.");
+                var decrypted = _ownerEncryptionService.Decrypt(storedBytes, key.EncryptedKey);
+                stream = new MemoryStream(decrypted);
+            }
+            else
+            {
+                stream = new MemoryStream(storedBytes);
+            }
+        }
+        catch (NotFoundException)
+        {
+            stream = await _fileStorageService.OpenReadAsync(doc.StoragePath, doc.IsEncrypted, cancellationToken);
+        }
 
         await _auditLogService.RecordAsync(
             beneficiaryId,

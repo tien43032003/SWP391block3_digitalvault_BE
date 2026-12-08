@@ -1,25 +1,50 @@
 using System.Security.Claims;
 using DigitalVault.BLL.Exceptions;
-using DigitalVault.BLL.Services;
 
 namespace DigitalVault.API.Services;
 
-public class CurrentUserService : ICurrentUserService
+public class CurrentUserService : DigitalVault.BLL.Services.ICurrentUserService, DigitalVault.BLL.Interfaces.ICurrentUserService
 {
+    private const string LegacyUserIdHeaderName = "X-User-Id";
     private readonly IHttpContextAccessor _httpContextAccessor;
+    private readonly IHostEnvironment _environment;
 
-    public CurrentUserService(IHttpContextAccessor httpContextAccessor)
+    public CurrentUserService(IHttpContextAccessor httpContextAccessor, IHostEnvironment environment)
     {
         _httpContextAccessor = httpContextAccessor;
+        _environment = environment;
     }
 
     public int? UserId
     {
         get
         {
-            var user = _httpContextAccessor.HttpContext?.User;
-            var raw = user?.FindFirstValue(ClaimTypes.NameIdentifier) ?? user?.FindFirstValue("sub");
-            return int.TryParse(raw, out var id) ? id : null;
+            var httpContext = _httpContextAccessor.HttpContext;
+            if (httpContext is null)
+            {
+                return null;
+            }
+
+            if (httpContext.User.Identity?.IsAuthenticated == true)
+            {
+                var raw = httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
+                    ?? httpContext.User.FindFirstValue("sub")
+                    ?? httpContext.User.FindFirstValue("userId");
+
+                if (int.TryParse(raw, out var claimUserId))
+                {
+                    return claimUserId;
+                }
+            }
+
+            if (_environment.IsDevelopment()
+                && httpContext.Request.Headers.TryGetValue(LegacyUserIdHeaderName, out var headerValues)
+                && int.TryParse(headerValues.FirstOrDefault(), out var headerUserId))
+            {
+                return headerUserId;
+            }
+
+            return null;
         }
     }
 

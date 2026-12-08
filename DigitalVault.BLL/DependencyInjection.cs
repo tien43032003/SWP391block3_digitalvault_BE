@@ -1,3 +1,4 @@
+using DigitalVault.BLL.Interfaces;
 using DigitalVault.BLL.Security;
 using DigitalVault.BLL.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,17 +10,31 @@ public static class DependencyInjection
     // Đăng ký toàn bộ Service của tầng BLL
     public static IServiceCollection AddBusinessLogic(this IServiceCollection services)
     {
-        // Mỗi Service mới: thêm một dòng AddScoped<IXxxService, XxxService>() ở đây
+        // Hạ tầng dùng chung trong BLL (Owner Vault & Handover)
+        services.AddScoped<IOwnerContextService, OwnerContextService>();
+        services.AddSingleton<IEncryptionService, AesEncryptionService>();
+        services.AddSingleton<DigitalVault.BLL.Interfaces.IFileStorageService, LocalFileStorageService>();
+
+        // Core & Auth
         services.AddScoped<IHealthService, HealthService>();
-        services.AddSingleton<IFileStorageService, FileStorageService>();
+        services.AddScoped<IdentityService>();
+        services.AddSingleton<OtpService>();
+
+        // Owner Vault & Handover Draft
+        services.AddScoped<IVaultService, VaultService>();
+        services.AddScoped<IDigitalAssetService, DigitalAssetService>();
+        services.AddScoped<IBeneficiaryAssignmentService, BeneficiaryAssignmentService>();
+        services.AddScoped<IAssetDocumentService, AssetDocumentService>();
+        services.AddScoped<IHandoverRequestService, HandoverRequestService>();
+
+        // Executor, Verifier, Beneficiary, Notifications & Audit
+        services.AddSingleton<DigitalVault.BLL.Services.IFileStorageService, FileStorageService>();
         services.AddScoped<IEmailService, EmailService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<IAuditLogService, AuditLogService>();
         services.AddScoped<IExecutorHandoverService, ExecutorHandoverService>();
         services.AddScoped<ILegalVerificationService, LegalVerificationService>();
         services.AddScoped<IBeneficiaryHandoverService, BeneficiaryHandoverService>();
-        services.AddScoped<IdentityService>();
-        services.AddSingleton<OtpService>();
 
         return services;
     }

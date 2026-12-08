@@ -3,7 +3,6 @@ using DigitalVault.API.Middleware;
 using DigitalVault.API.Services;
 using DigitalVault.BLL;
 using DigitalVault.BLL.Security;
-using DigitalVault.BLL.Services;
 using DigitalVault.DAL;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.OpenApi.Models;
@@ -22,10 +21,12 @@ builder.Services.AddDataAccess(builder.Configuration);
 builder.Services.AddBusinessLogic();
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpContextAccessor();
-builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
+builder.Services.AddScoped<DigitalVault.BLL.Services.ICurrentUserService, CurrentUserService>();
+builder.Services.AddScoped<DigitalVault.BLL.Interfaces.ICurrentUserService, CurrentUserService>();
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
+
 // Swagger có nút Authorize (Bearer JWT + DevUserId khi Development)
 builder.Services.AddSwaggerGen(options =>
 {
@@ -41,7 +42,7 @@ builder.Services.AddSwaggerGen(options =>
 
     options.AddSecurityDefinition("DevUserId", new OpenApiSecurityScheme
     {
-        Description = "Development only: Enter UserId to impersonate (e.g. Executor/Verifier/Beneficiary/Admin)",
+        Description = "Development only: Enter UserId to impersonate (e.g. Owner/Executor/Verifier/Beneficiary/Admin)",
         Name = DevUserImpersonationMiddleware.HeaderName,
         In = ParameterLocation.Header,
         Type = SecuritySchemeType.ApiKey
@@ -119,7 +120,6 @@ app.UseMiddleware<ExceptionHandlingMiddleware>();
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
-    // [Merged] Cũ của handover: app.UseSwaggerUI();
     app.UseSwaggerUI(options =>
     {
         // Luồng Google dùng cookie nên Swagger phải gửi kèm header này
@@ -131,7 +131,6 @@ app.UseHttpsRedirection();
 app.UseRouting();
 app.UseCors(FrontendCorsPolicy);
 app.UseAuthentication();
-// [Merged] Đặt sau UseAuthentication() (trước đây ở trong block if IsDevelopment phía trên) để không bị UseAuthentication() ghi đè Claims khi test X-Dev-User-Id
 if (app.Environment.IsDevelopment())
 {
     app.UseMiddleware<DevUserImpersonationMiddleware>();

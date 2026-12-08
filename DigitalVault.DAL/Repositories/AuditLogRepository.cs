@@ -14,7 +14,10 @@ public class AuditLogRepository : IAuditLogRepository
     }
 
     public async Task AddAsync(AuditLog log, CancellationToken cancellationToken = default)
-        => await _context.AuditLogs.AddAsync(log, cancellationToken);
+    {
+        await _context.AuditLogs.AddAsync(log, cancellationToken);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
 
     public async Task<(List<AuditLog> Items, int TotalCount)> QueryAsync(
         int? userId,

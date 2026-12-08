@@ -31,8 +31,6 @@ public sealed class VaultRepository(DigitalVaultDbContext db) : IVaultRepository
 
     public async Task Register(User user, string defaultRole, CancellationToken ct)
     {
-        // The scaffold maps User.Roles to USER_ROLES and User.Authentications to AUTHENTICATIONS.
-        // Lock the SQL Server role range so simultaneous first registrations cannot create duplicate roles.
         for (var attempt = 0; ; attempt++)
         {
             try
@@ -92,6 +90,81 @@ public sealed class VaultRepository(DigitalVaultDbContext db) : IVaultRepository
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { throw new RepositoryConflictException(); }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 }) { throw new RepositoryDuplicateException(); }
+    }
+
+    public async Task<IReadOnlyList<Vault>> GetByOwnerIdAsync(int ownerId, string? status, CancellationToken cancellationToken = default)
+    {
+        var query = db.DigitalVaults
+            .Include(v => v.DigitalAssets)
+            .Include(v => v.ExecutorAssignments)
+                .ThenInclude(ea => ea.Executor)
+            .Where(v => v.OwnerId == ownerId);
+
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            query = query.Where(v => v.Status == status);
+        }
+
+        return await query
+            .OrderByDescending(v => v.CreatedAt)
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task<Vault?> GetByIdAsync(int vaultId, CancellationToken cancellationToken = default)
+        => db.DigitalVaults.FirstOrDefaultAsync(v => v.VaultId == vaultId, cancellationToken);
+
+    public Task<Vault?> GetByIdWithDetailsAsync(int vaultId, CancellationToken cancellationToken = default)
+        => db.DigitalVaults
+            .Include(v => v.DigitalAssets)
+            .Include(v => v.ExecutorAssignments)
+                .ThenInclude(ea => ea.Executor)
+            .Include(v => v.HandoverRequests)
+            .FirstOrDefaultAsync(v => v.VaultId == vaultId, cancellationToken);
+
+    public Task<int> CountNonClosedByOwnerAsync(int ownerId, CancellationToken cancellationToken = default)
+        => db.DigitalVaults.CountAsync(v => v.OwnerId == ownerId && v.Status != "Closed", cancellationToken);
+
+    public Task<bool> HasInProgressHandoverAsync(int vaultId, CancellationToken cancellationToken = default)
+        => db.HandoverRequests.AnyAsync(
+            hr => hr.VaultId == vaultId && (hr.Status == "Submitted" || hr.Status == "In_Progress"),
+            cancellationToken);
+
+    public async Task AddAsync(Vault vault, CancellationToken cancellationToken = default)
+    {
+        await db.DigitalVaults.AddAsync(vault, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task UpdateAsync(Vault vault, CancellationToken cancellationToken = default)
+    {
+        db.DigitalVaults.Update(vault);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task CloseVaultAsync(Vault vault, CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        var draftRequests = await db.HandoverRequests
+            .Include(hr => hr.HandoverCases)
+            .Where(hr => hr.VaultId == vault.VaultId && hr.Status == "Draft")
+            .ToListAsync(cancellationToken);
+
+        foreach (var req in draftRequests)
+        {
+            req.Status = "Cancelled";
+            foreach (var hc in req.HandoverCases)
+            {
+                if (hc.Status != "Completed" && hc.Status != "Cancelled")
+                {
+                    hc.Status = "Cancelled";
+                }
+            }
+        }
+
+        db.DigitalVaults.Update(vault);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 }
 

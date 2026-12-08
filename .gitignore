@@ -427,5 +427,6 @@ FodyWeavers.xsd
 
 # Khoá Data Protection & lưu trữ file cục bộ
 App_Data/
+AppStorage/
 
 .idea/
