@@ -21,7 +21,6 @@ public class HandoverCaseDto
     public string AssetName { get; set; } = null!;
     public int BeneficiaryId { get; set; }
     public string BeneficiaryName { get; set; } = null!;
-    public decimal Allocation { get; set; }
     public string Status { get; set; } = null!;
     public DateTime? CompletedAt { get; set; }
 }

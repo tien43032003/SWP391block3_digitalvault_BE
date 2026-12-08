@@ -9,8 +9,6 @@ namespace DigitalVault.BLL.Services;
 
 public class BeneficiaryAssignmentService : IBeneficiaryAssignmentService
 {
-    private const decimal MaxTotalAllocation = 100.00m;
-
     private readonly IOwnerContextService _ownerContext;
     private readonly IBeneficiaryAssignmentRepository _assignmentRepository;
     private readonly IUserRepository _userRepository;
@@ -31,13 +29,10 @@ public class BeneficiaryAssignmentService : IBeneficiaryAssignmentService
         await _ownerContext.GetOwnedAssetAsync(assetId, ownerId, cancellationToken: cancellationToken);
 
         var assignments = await _assignmentRepository.GetByAssetIdAsync(assetId, status, cancellationToken);
-        var totalActive = await _assignmentRepository.GetTotalActiveAllocationAsync(assetId, null, cancellationToken);
 
         return new AssetBeneficiariesResponseDto
         {
             AssetId = assetId,
-            TotalActiveAllocation = totalActive,
-            RemainingAllocation = Math.Max(0m, MaxTotalAllocation - totalActive),
             Assignments = assignments.Select(MapToDto).ToList()
         };
     }
@@ -78,19 +73,11 @@ public class BeneficiaryAssignmentService : IBeneficiaryAssignmentService
             throw new ConflictException("Người thụ hưởng này đã được phân bổ cho tài sản hiện tại.");
         }
 
-        var currentTotal = await _assignmentRepository.GetTotalActiveAllocationAsync(assetId, null, cancellationToken);
-        if (currentTotal + dto.Allocation > MaxTotalAllocation)
-        {
-            throw new BadRequestException(
-                $"Tổng tỷ lệ phân bổ vượt quá 100%. Hiện tại đã phân bổ {currentTotal:0.##}%, còn lại {MaxTotalAllocation - currentTotal:0.##}%.");
-        }
-
         var now = DateTime.UtcNow;
         var assignment = new BeneficiaryAssignment
         {
             AssetId = assetId,
             BeneficiaryId = dto.BeneficiaryId,
-            Allocation = dto.Allocation,
             Status = DomainStatuses.Assignment.Active,
             CreatedAt = now,
             UpdatedAt = now
@@ -100,32 +87,6 @@ public class BeneficiaryAssignmentService : IBeneficiaryAssignmentService
         await _ownerContext.LogAuditAsync(ownerId, "CREATE_BENEFICIARY_ASSIGNMENT", "BENEFICIARY_ASSIGNMENTS", assignment.AssignmentId, cancellationToken: cancellationToken);
 
         assignment.Beneficiary = beneficiary;
-        return MapToDto(assignment);
-    }
-
-    public async Task<BeneficiaryAssignmentDto> UpdateAsync(int assignmentId, UpdateBeneficiaryAssignmentRequestDto dto, CancellationToken cancellationToken = default)
-    {
-        var ownerId = await _ownerContext.GetCurrentOwnerIdAsync(cancellationToken);
-        var assignment = await GetOwnedAssignmentAsync(assignmentId, ownerId, requireActiveVaultAndAsset: true, cancellationToken);
-
-        if (!string.Equals(assignment.Status, DomainStatuses.Assignment.Active, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new BadRequestException("Không thể cập nhật phân bổ đã bị thu hồi.");
-        }
-
-        var otherTotal = await _assignmentRepository.GetTotalActiveAllocationAsync(assignment.AssetId, assignmentId, cancellationToken);
-        if (otherTotal + dto.Allocation > MaxTotalAllocation)
-        {
-            throw new BadRequestException(
-                $"Tổng tỷ lệ phân bổ vượt quá 100%. Các phân bổ khác đã chiếm {otherTotal:0.##}%, tối đa có thể đặt là {MaxTotalAllocation - otherTotal:0.##}%.");
-        }
-
-        assignment.Allocation = dto.Allocation;
-        assignment.UpdatedAt = DateTime.UtcNow;
-
-        await _assignmentRepository.UpdateAsync(assignment, cancellationToken);
-        await _ownerContext.LogAuditAsync(ownerId, "UPDATE_BENEFICIARY_ASSIGNMENT", "BENEFICIARY_ASSIGNMENTS", assignment.AssignmentId, cancellationToken: cancellationToken);
-
         return MapToDto(assignment);
     }
 
@@ -196,7 +157,6 @@ public class BeneficiaryAssignmentService : IBeneficiaryAssignmentService
             BeneficiaryId = assignment.BeneficiaryId,
             BeneficiaryName = assignment.Beneficiary.FullName,
             BeneficiaryEmail = assignment.Beneficiary.Email,
-            Allocation = assignment.Allocation,
             Status = assignment.Status,
             CreatedAt = assignment.CreatedAt,
             UpdatedAt = assignment.UpdatedAt

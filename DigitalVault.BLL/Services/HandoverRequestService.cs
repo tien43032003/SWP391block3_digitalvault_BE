@@ -233,7 +233,6 @@ public class HandoverRequestService : IHandoverRequestService
                     AssetName = hc.Assignment?.Asset?.AssetName ?? string.Empty,
                     BeneficiaryId = hc.Assignment?.BeneficiaryId ?? 0,
                     BeneficiaryName = hc.Assignment?.Beneficiary?.FullName ?? string.Empty,
-                    Allocation = hc.Assignment?.Allocation ?? 0m,
                     Status = hc.Status,
                     CompletedAt = hc.CompletedAt
                 })

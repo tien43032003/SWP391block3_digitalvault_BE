@@ -11,7 +11,6 @@ public class BeneficiaryCaseSummaryDto
     public int AssetId { get; set; }
     public string AssetName { get; set; } = string.Empty;
     public string AssetType { get; set; } = string.Empty;
-    public decimal Allocation { get; set; }
     public string Status { get; set; } = string.Empty;
     public bool IsOtpVerified { get; set; }
     public bool IsReceiptConfirmed { get; set; }
@@ -49,7 +48,6 @@ public class BeneficiaryInheritanceDto
     public string AssetName { get; set; } = string.Empty;
     public string AssetType { get; set; } = string.Empty;
     public string? Description { get; set; }
-    public decimal Allocation { get; set; }
     public string Status { get; set; } = string.Empty;
     public bool IsReceiptConfirmed { get; set; }
     public List<AssetDocumentDto> Documents { get; set; } = [];

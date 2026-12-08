@@ -66,7 +66,6 @@ public class BeneficiaryHandoverService : IBeneficiaryHandoverService
             AssetId = c.Assignment.AssetId,
             AssetName = c.Assignment.Asset.AssetName,
             AssetType = c.Assignment.Asset.AssetType,
-            Allocation = c.Assignment.Allocation,
             Status = c.Status,
             IsOtpVerified = IsOtpVerified(beneficiaryId, c.HandoverId),
             IsReceiptConfirmed = c.BeneficiaryReceipts.Any(r => r.BeneficiaryId == beneficiaryId),
@@ -206,7 +205,6 @@ public class BeneficiaryHandoverService : IBeneficiaryHandoverService
             AssetName = asset.AssetName,
             AssetType = asset.AssetType,
             Description = asset.Description,
-            Allocation = handoverCase.Assignment.Allocation,
             Status = handoverCase.Status,
             IsReceiptConfirmed = handoverCase.BeneficiaryReceipts.Any(r => r.BeneficiaryId == beneficiaryId),
             Documents = asset.AssetDocuments

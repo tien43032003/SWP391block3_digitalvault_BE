@@ -34,17 +34,6 @@ public class BeneficiaryAssignmentsController : ControllerBase
         return StatusCode(StatusCodes.Status201Created, created);
     }
 
-    [HttpPut("beneficiary-assignments/{assignmentId:int}")]
-    [ProducesResponseType(typeof(BeneficiaryAssignmentDto), StatusCodes.Status200OK)]
-    public async Task<IActionResult> Update(
-        int assignmentId,
-        [FromBody] UpdateBeneficiaryAssignmentRequestDto dto,
-        CancellationToken cancellationToken)
-    {
-        var updated = await _assignmentService.UpdateAsync(assignmentId, dto, cancellationToken);
-        return Ok(updated);
-    }
-
     [HttpPatch("beneficiary-assignments/{assignmentId:int}/revoke")]
     [ProducesResponseType(typeof(BeneficiaryAssignmentDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> Revoke(int assignmentId, CancellationToken cancellationToken)
