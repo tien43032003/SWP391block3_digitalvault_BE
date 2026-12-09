@@ -14,7 +14,7 @@ public class CreateBeneficiaryAssignmentRequestDto
     public string RelationshipType { get; set; } = "Other";
 
     [Range(1, 4, ErrorMessage = "Tầng ưu tiên (Tier) phải từ 1 đến 4.")]
-    public int Tier { get; set; } = 4;
+    public int? Tier { get; set; }
 }
 
 public class UpdateBeneficiaryAssignmentRequestDto

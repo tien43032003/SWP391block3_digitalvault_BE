@@ -85,14 +85,16 @@ public class BeneficiaryAssignmentService : IBeneficiaryAssignmentService
                 $"Tổng tỷ lệ phân bổ vượt quá 100%. Hiện tại đã phân bổ {currentTotal:0.##}%, còn lại {MaxTotalAllocation - currentTotal:0.##}%.");
         }
 
+        var relationship = string.IsNullOrWhiteSpace(dto.RelationshipType) ? "Other" : dto.RelationshipType.Trim();
+        var tier = dto.Tier ?? InferTier(relationship);
         var now = DateTime.UtcNow;
         var assignment = new BeneficiaryAssignment
         {
             AssetId = assetId,
             BeneficiaryId = dto.BeneficiaryId,
             Allocation = dto.Allocation,
-            RelationshipType = string.IsNullOrWhiteSpace(dto.RelationshipType) ? "Other" : dto.RelationshipType.Trim(),
-            Tier = dto.Tier,
+            RelationshipType = relationship,
+            Tier = tier,
             Status = DomainStatuses.Assignment.Active,
             CreatedAt = now,
             UpdatedAt = now
@@ -126,6 +128,10 @@ public class BeneficiaryAssignmentService : IBeneficiaryAssignmentService
         if (!string.IsNullOrWhiteSpace(dto.RelationshipType))
         {
             assignment.RelationshipType = dto.RelationshipType.Trim();
+            if (!dto.Tier.HasValue)
+            {
+                assignment.Tier = InferTier(assignment.RelationshipType);
+            }
         }
         if (dto.Tier.HasValue)
         {
@@ -197,6 +203,14 @@ public class BeneficiaryAssignmentService : IBeneficiaryAssignmentService
 
         return assignment;
     }
+
+    private static int InferTier(string relationshipType) => relationshipType.ToUpperInvariant() switch
+    {
+        "SPOUSE" or "PARENT" or "CHILD" => 1,
+        "GRANDPARENT" or "SIBLING" or "GRANDCHILD" or "PARENTSIBLING" => 2,
+        "GREATGRANDPARENT" or "UNCLEAUNT" or "NIECENEPHEW" or "AUNTUNCLE" => 3,
+        _ => 4
+    };
 
     private static BeneficiaryAssignmentDto MapToDto(BeneficiaryAssignment assignment)
         => new()

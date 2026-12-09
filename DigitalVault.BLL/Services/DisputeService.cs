@@ -64,6 +64,15 @@ public class DisputeService : IDisputeService
             throw new ConflictException($"Không thể tạo tranh chấp cho hồ sơ ở trạng thái '{request.Status}'.");
         }
 
+        var existingDisputes = await _disputeRepository.GetByRequestIdAsync(requestId, cancellationToken);
+        if (existingDisputes.Any(d =>
+                d.RaisedBy == userId
+                && d.HandoverId == dto.HandoverId
+                && (d.Status == DisputeStatuses.Open || d.Status == DisputeStatuses.Voting)))
+        {
+            throw new ConflictException("Bạn đã có một khiếu nại đang mở cho hồ sơ này.");
+        }
+
         if (dto.HandoverId.HasValue)
         {
             var targetCase = request.HandoverCases.FirstOrDefault(hc => hc.HandoverId == dto.HandoverId.Value)
@@ -247,33 +256,62 @@ public class DisputeService : IDisputeService
         }
     }
 
-    private static HandoverDisputeDto MapToDto(HandoverDispute d) => new()
+    private static HandoverDisputeDto MapToDto(HandoverDispute d)
     {
-        DisputeId = d.DisputeId,
-        RequestId = d.RequestId,
-        HandoverId = d.HandoverId,
-        RaisedBy = d.RaisedBy,
-        RaisedByName = d.RaisedByNavigation?.FullName ?? string.Empty,
-        DisputeType = d.DisputeType,
-        Reason = d.Reason,
-        Status = d.Status,
-        ResolutionNote = d.ResolutionNote,
-        ResolvedBy = d.ResolvedBy,
-        ResolvedByName = d.ResolvedByNavigation?.FullName,
-        CreatedAt = d.CreatedAt,
-        ResolvedAt = d.ResolvedAt,
-        Votes = d.DisputeVotes
-            .OrderBy(v => v.VotedAt)
-            .Select(v => new DisputeVoteDto
+        var cases = d.Request?.HandoverCases ?? [];
+        var relevantCases = d.HandoverId.HasValue
+            ? cases.Where(hc => hc.HandoverId == d.HandoverId.Value)
+            : cases;
+        var raisedAssignment = relevantCases
+            .Select(hc => hc.Assignment)
+            .FirstOrDefault(a => a.BeneficiaryId == d.RaisedBy);
+        var coOwners = cases
+            .Select(hc => hc.Assignment)
+            .Where(a => a != null)
+            .GroupBy(a => a.BeneficiaryId)
+            .Select(g => g.OrderBy(a => a.Tier).First())
+            .Select(a => new DisputeCoOwnerDto
             {
-                VoteId = v.VoteId,
-                DisputeId = v.DisputeId,
-                VoterId = v.VoterId,
-                VoterName = v.Voter?.FullName ?? string.Empty,
-                Decision = v.Decision,
-                Comment = v.Comment,
-                VotedAt = v.VotedAt
+                FullName = a.Beneficiary?.FullName ?? string.Empty,
+                RelationshipType = a.RelationshipType,
+                Tier = a.Tier
             })
-            .ToList()
-    };
+            .OrderBy(c => c.Tier)
+            .ThenBy(c => c.FullName)
+            .ToList();
+
+        return new()
+        {
+            DisputeId = d.DisputeId,
+            RequestId = d.RequestId,
+            HandoverId = d.HandoverId,
+            RaisedBy = d.RaisedBy,
+            RaisedByName = d.RaisedByNavigation?.FullName ?? string.Empty,
+            RaisedByRelationship = raisedAssignment?.RelationshipType,
+            RaisedByTier = raisedAssignment?.Tier,
+            DisputeType = d.DisputeType,
+            Reason = d.Reason,
+            Status = d.Status,
+            ResolutionNote = d.ResolutionNote,
+            ResolvedBy = d.ResolvedBy,
+            ResolvedByName = d.ResolvedByNavigation?.FullName,
+            CreatedAt = d.CreatedAt,
+            DueAt = d.CreatedAt.AddDays(7),
+            ResolvedAt = d.ResolvedAt,
+            CoOwners = coOwners,
+            Votes = d.DisputeVotes
+                .OrderBy(v => v.VotedAt)
+                .Select(v => new DisputeVoteDto
+                {
+                    VoteId = v.VoteId,
+                    DisputeId = v.DisputeId,
+                    VoterId = v.VoterId,
+                    VoterName = v.Voter?.FullName ?? string.Empty,
+                    Decision = v.Decision,
+                    Comment = v.Comment,
+                    VotedAt = v.VotedAt
+                })
+                .ToList()
+        };
+    }
 }

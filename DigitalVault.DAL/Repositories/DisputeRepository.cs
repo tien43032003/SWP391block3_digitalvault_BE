@@ -16,8 +16,13 @@ public class DisputeRepository : IDisputeRepository
     public Task<List<HandoverDispute>> GetByRequestIdAsync(int requestId, CancellationToken cancellationToken = default)
         => _context.HandoverDisputes
             .AsNoTracking()
+            .AsSplitQuery()
             .Include(d => d.RaisedByNavigation)
             .Include(d => d.ResolvedByNavigation)
+            .Include(d => d.Request)
+                .ThenInclude(r => r.HandoverCases)
+                    .ThenInclude(hc => hc.Assignment)
+                        .ThenInclude(a => a.Beneficiary)
             .Include(d => d.DisputeVotes)
                 .ThenInclude(v => v.Voter)
             .Where(d => d.RequestId == requestId)

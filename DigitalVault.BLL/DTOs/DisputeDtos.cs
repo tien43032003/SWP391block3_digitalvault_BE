@@ -54,6 +54,13 @@ public class DisputeVoteDto
     public DateTime VotedAt { get; set; }
 }
 
+public class DisputeCoOwnerDto
+{
+    public string FullName { get; set; } = string.Empty;
+    public string RelationshipType { get; set; } = "Other";
+    public int Tier { get; set; } = 4;
+}
+
 public class HandoverDisputeDto
 {
     public int DisputeId { get; set; }
@@ -61,6 +68,8 @@ public class HandoverDisputeDto
     public int? HandoverId { get; set; }
     public int RaisedBy { get; set; }
     public string RaisedByName { get; set; } = string.Empty;
+    public string? RaisedByRelationship { get; set; }
+    public int? RaisedByTier { get; set; }
     public string DisputeType { get; set; } = string.Empty;
     public string Reason { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
@@ -68,6 +77,8 @@ public class HandoverDisputeDto
     public int? ResolvedBy { get; set; }
     public string? ResolvedByName { get; set; }
     public DateTime CreatedAt { get; set; }
+    public DateTime DueAt { get; set; }
     public DateTime? ResolvedAt { get; set; }
+    public List<DisputeCoOwnerDto> CoOwners { get; set; } = [];
     public List<DisputeVoteDto> Votes { get; set; } = [];
 }
