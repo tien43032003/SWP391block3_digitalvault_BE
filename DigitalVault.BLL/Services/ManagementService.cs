@@ -133,19 +133,24 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     {
         await Require(user, ct, VaultService.OwnerRole);
         await ProcessOverdueProofOfLives(DateTime.UtcNow, ct);
-        return new(user, await LastConfirmedAlive(user, ct));
+        var (frequencyDays, gracePeriodDays) = await workflow.GetProofOfLifeScheduleAsync(ct);
+        var lastConfirmedAliveAt = await LastConfirmedAlive(user, ct);
+        var nextDueAt = lastConfirmedAliveAt?.AddDays(frequencyDays);
+        var totalCheckIns = await workflow.CountLifeCheckInDays(user, ct);
+        return new(user, lastConfirmedAliveAt, frequencyDays, gracePeriodDays, nextDueAt, totalCheckIns);
     }
 
     public async Task<int> ProcessOverdueProofOfLives(DateTime now, CancellationToken ct)
     {
         var proofs = await workflow.ActiveProofOfLives(ct);
+        var (frequencyDays, gracePeriodDays) = await workflow.GetProofOfLifeScheduleAsync(ct);
         var triggeredCount = 0;
         var changed = false;
 
         foreach (var proof in proofs)
         {
-            var nextDue = proof.NextPingDue != default ? proof.NextPingDue : proof.LastPingAt.AddDays(proof.FrequencyDays);
-            var graceEndsAt = nextDue.AddDays(proof.GracePeriodDays);
+            var nextDue = proof.LastPingAt.AddDays(frequencyDays);
+            var graceEndsAt = nextDue.AddDays(gracePeriodDays);
 
             if (now > graceEndsAt)
             {
@@ -161,7 +166,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
                     {
                         _ = await CreateRequest(proof.UserId, vaultSummary.VaultId, ct, "DeadManSwitch");
                         Audit(proof.UserId, "DeadManSwitchTriggered", "DigitalVault", vaultSummary.VaultId);
-                        Notify(proof.UserId, "ProofOfLife", "Đã kích hoạt bàn giao tự động", $"Kho '{vaultSummary.VaultName}' đã được tự động khởi tạo yêu cầu bàn giao do quá hạn điểm danh và hết thời gian ân hạn.");
+                        Notify(proof.UserId, "ProofOfLife", "Đã kích hoạt bàn giao tự động", $"Kho '{vaultSummary.VaultName}' đã được tự động khởi tạo yêu cầu bàn giao do quá hạn tưới cây trong Vườn ký ức và hết thời gian ân hạn.");
                         triggeredCount++;
                     }
                     catch (WorkflowException)
@@ -175,7 +180,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
                 proof.Status = "Warning";
                 proof.MissedCount = Math.Max(proof.MissedCount, 1);
                 proof.UpdatedAt = now;
-                Notify(proof.UserId, "ProofOfLife", "Cảnh báo quá hạn điểm danh", "Bạn đã quá hạn điểm danh định kỳ. Vui lòng xác nhận còn sống trong thời gian ân hạn để tránh hệ thống tự động kích hoạt bàn giao.");
+                Notify(proof.UserId, "ProofOfLife", "Cảnh báo quá hạn tưới cây trong Vườn ký ức", "Bạn đã quá hạn tưới cây trong Vườn ký ức định kỳ. Vui lòng tưới cây trong Vườn ký ức trong thời gian ân hạn để tránh hệ thống tự động kích hoạt bàn giao.");
                 changed = true;
             }
         }
@@ -192,17 +197,19 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     {
         await Require(user, ct, VaultService.OwnerRole);
         if (await workflow.HasOwnerDeathRecord(user, ct))
-            throw new WorkflowException(409, "Đã có hồ sơ báo tử hoặc hồ sơ bàn giao được xác nhận pháp lý. Cần giải quyết hồ sơ đó trước khi xác nhận còn sống.");
+            throw new WorkflowException(409, "Đã có hồ sơ báo tử hoặc hồ sơ bàn giao được xác nhận pháp lý. Cần giải quyết hồ sơ đó trước khi tưới cây trong Vườn ký ức.");
         foreach (var verified in await workflow.ApprovedOwnerRequests(user, ct))
             if (string.Equals(verified.RequestType, "DeadManSwitch", StringComparison.OrdinalIgnoreCase) ||
                 await HandoverEvidence.FindDeathCertificate(verified, store, protection, ct) is not null)
-                throw new WorkflowException(409, "Đã có hồ sơ bàn giao được xác nhận pháp lý. Cần giải quyết hồ sơ đó trước khi xác nhận còn sống.");
+                throw new WorkflowException(409, "Đã có hồ sơ bàn giao được xác nhận pháp lý. Cần giải quyết hồ sơ đó trước khi tưới cây trong Vườn ký ức.");
         foreach (var request in await workflow.OwnerDeathReports(user, ct))
             if (await HandoverEvidence.FindDeathCertificate(request, store, protection, ct) is not null)
-                throw new WorkflowException(409, "Đã có hồ sơ báo tử hoặc hồ sơ bàn giao được xác nhận pháp lý. Cần giải quyết hồ sơ đó trước khi xác nhận còn sống.");
+                throw new WorkflowException(409, "Đã có hồ sơ báo tử hoặc hồ sơ bàn giao được xác nhận pháp lý. Cần giải quyết hồ sơ đó trước khi tưới cây trong Vườn ký ức.");
 
-        var now = await workflow.ConfirmLife(user, DateTime.UtcNow, ct);
-        return new(user, DateTime.SpecifyKind(now, DateTimeKind.Utc));
+        var (frequencyDays, gracePeriodDays) = await workflow.GetProofOfLifeScheduleAsync(ct);
+        var now = DateTime.SpecifyKind(await workflow.ConfirmLife(user, DateTime.UtcNow, frequencyDays, gracePeriodDays, ct), DateTimeKind.Utc);
+        var totalCheckIns = await workflow.CountLifeCheckInDays(user, ct);
+        return new(user, now, frequencyDays, gracePeriodDays, now.AddDays(frequencyDays), totalCheckIns);
     }
 
     private async Task<DateTime?> LastConfirmedAlive(int ownerId, CancellationToken ct)

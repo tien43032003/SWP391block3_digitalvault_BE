@@ -227,29 +227,46 @@ internal static class JwtWorkflowTests
         }
         As("owner");
         var initialLife = (await client.GetFromJsonAsync<LifeConfirmationDto>("/api/owner/life-confirmation"))!;
-        check(initialLife.OwnerId == ids["owner"] && initialLife.LastConfirmedAliveAt is null, "Owner without confirmation sees null instead of profile UpdatedAt");
+        check(initialLife.OwnerId == ids["owner"] && initialLife.LastConfirmedAliveAt is null &&
+            initialLife.FrequencyDays == 30 && initialLife.GracePeriodDays == 7 &&
+            initialLife.NextDueAt is null && initialLife.TotalCheckIns == 0,
+            "Owner without confirmation sees null timestamps, default Memory Garden schedule, and 0 check-ins");
         var beforeConfirmation = DateTime.UtcNow;
         var lifeResponse = await client.PostAsync("/api/owner/life-confirmation", null);
         await Expect(lifeResponse, HttpStatusCode.OK, "Owner confirms alive without body or client timestamp");
         var firstLife = (await lifeResponse.Content.ReadFromJsonAsync<LifeConfirmationDto>())!;
-        check(firstLife.OwnerId == ids["owner"] && firstLife.LastConfirmedAliveAt >= beforeConfirmation && firstLife.LastConfirmedAliveAt <= DateTime.UtcNow && firstLife.LastConfirmedAliveAt.Value.Kind == DateTimeKind.Utc, "confirmation uses server UTC time and authenticated Owner");
+        check(firstLife.OwnerId == ids["owner"] && firstLife.LastConfirmedAliveAt >= beforeConfirmation && firstLife.LastConfirmedAliveAt <= DateTime.UtcNow && firstLife.LastConfirmedAliveAt.Value.Kind == DateTimeKind.Utc &&
+            firstLife.FrequencyDays == 30 && firstLife.GracePeriodDays == 7 && firstLife.NextDueAt == firstLife.LastConfirmedAliveAt.Value.AddDays(30) && firstLife.TotalCheckIns == 1,
+            "confirmation uses server UTC time, Memory Garden schedule, and counts 1 check-in");
         await using (var db = new DigitalVaultDbContext(dbOptions))
         {
             var proof = await db.ProofOfLives.SingleAsync(p => p.UserId == ids["owner"]);
-            check(proof.LastPingAt == firstLife.LastConfirmedAliveAt && proof.NextPingDue == proof.LastPingAt.AddDays(30) && proof.GracePeriodDays == 14, "first confirmation persists in scaffolded PROOF_OF_LIFE with default schedule");
-            proof.FrequencyDays = 45; proof.GracePeriodDays = 7; proof.MissedCount = 2; proof.Status = "Overdue";
+            check(proof.LastPingAt == firstLife.LastConfirmedAliveAt && proof.NextPingDue == proof.LastPingAt.AddDays(30) && proof.GracePeriodDays == 7, "first confirmation persists in scaffolded PROOF_OF_LIFE with default schedule");
+            proof.FrequencyDays = 45; proof.GracePeriodDays = 14; proof.MissedCount = 2; proof.Status = "Overdue";
             await db.SaveChangesAsync();
         }
-        await Expect(await client.PostAsJsonAsync("/api/owner/life-confirmation", new { ownerId = ids["other"], lastConfirmedAliveAt = "2099-01-01T00:00:00Z" }), HttpStatusCode.OK, "client cannot choose another Owner or forge confirmation timestamp");
+        var repeatLifeResponse = await client.PostAsJsonAsync("/api/owner/life-confirmation", new { ownerId = ids["other"], lastConfirmedAliveAt = "2099-01-01T00:00:00Z" });
+        await Expect(repeatLifeResponse, HttpStatusCode.OK, "client cannot choose another Owner or forge confirmation timestamp");
+        var repeatLife = (await repeatLifeResponse.Content.ReadFromJsonAsync<LifeConfirmationDto>())!;
+        check(repeatLife.TotalCheckIns == 1 && repeatLife.FrequencyDays == 30 && repeatLife.GracePeriodDays == 7 && repeatLife.NextDueAt == repeatLife.LastConfirmedAliveAt!.Value.AddDays(30),
+            "second check-in on the same UTC day keeps totalCheckIns at 1 and applies configured schedule");
         var lastLife = (await client.GetFromJsonAsync<LifeConfirmationDto>("/api/owner/life-confirmation"))!;
-        check(lastLife.LastConfirmedAliveAt >= firstLife.LastConfirmedAliveAt && lastLife.LastConfirmedAliveAt <= DateTime.UtcNow, "GET returns latest persisted confirmation after repeat click");
+        check(lastLife.LastConfirmedAliveAt >= firstLife.LastConfirmedAliveAt && lastLife.LastConfirmedAliveAt <= DateTime.UtcNow && lastLife.TotalCheckIns == 1, "GET returns latest persisted confirmation after repeat click");
         await using (var db = new DigitalVaultDbContext(dbOptions))
         {
             var events = await db.AuditLogs.Where(a => a.Action == "ConfirmAlive").ToListAsync();
             check(events.Count == 2 && events.All(a => a.UserId == ids["owner"] && a.EntityId == ids["owner"] && a.EntityType == "User" && a.Result == "Success"), "confirmation audit is persisted without overwriting earlier events or spoofing identity");
             var proof = await db.ProofOfLives.SingleAsync(p => p.UserId == ids["owner"]);
-            check(proof.FrequencyDays == 45 && proof.GracePeriodDays == 7 && proof.NextPingDue == proof.LastPingAt.AddDays(45) && proof.MissedCount == 0 && proof.Status == "Active", "repeat click updates existing proof, preserves schedule and resets missed checks");
+            check(proof.FrequencyDays == 30 && proof.GracePeriodDays == 7 && proof.NextPingDue == proof.LastPingAt.AddDays(30) && proof.MissedCount == 0 && proof.Status == "Active", "repeat click updates existing proof with configured schedule and resets missed checks");
         }
+        await using (var db = new DigitalVaultDbContext(dbOptions))
+        {
+            db.AuditLogs.Add(new AuditLog { UserId = ids["owner"], Action = "ConfirmAlive", EntityType = "User", EntityId = ids["owner"], Result = "Success", Timestamp = DateTime.UtcNow.AddDays(-2) });
+            db.AuditLogs.Add(new AuditLog { UserId = ids["owner"], Action = "ConfirmAlive", EntityType = "User", EntityId = ids["owner"], Result = "Failed", Timestamp = DateTime.UtcNow.AddDays(-3) });
+            await db.SaveChangesAsync();
+        }
+        var twoDayLife = (await client.GetFromJsonAsync<LifeConfirmationDto>("/api/owner/life-confirmation"))!;
+        check(twoDayLife.TotalCheckIns == 2, "distinct UTC day check-ins increment totalCheckIns while failed attempts are excluded");
         As("other"); check((await client.GetFromJsonAsync<LifeConfirmationDto>("/api/owner/life-confirmation"))!.LastConfirmedAliveAt is null, "another Owner cannot read caller confirmation through client input");
         foreach (var actor in new[] { "executor", "legal", "recipient" })
         {
@@ -526,7 +543,10 @@ internal static class JwtWorkflowTests
         var confirmed = (await client.GetFromJsonAsync<OwnerLifeStatusDto>($"/api/legal/handovers/{request.RequestId}/owner-status"))!;
         check(confirmed.Status == "ConfirmedDeceased" && confirmed.VerifierId == ids["legal"] && confirmed.VerifiedAt is not null && confirmed.EvidenceRequestId == request.RequestId, "legal approval confirms Owner death using persisted evidence and reviewer provenance");
         check(confirmed.LastConfirmedAliveAt == lastLife.LastConfirmedAliveAt, "legal reviewer sees historical life confirmation without cancelling legal outcome");
-        As("owner"); await Expect(await client.PostAsync("/api/owner/life-confirmation", null), HttpStatusCode.Conflict, "legally confirmed death cannot be reversed by life-confirmation button");
+        As("owner");
+        var deceasedConfirm = await client.PostAsync("/api/owner/life-confirmation", null);
+        await Expect(deceasedConfirm, HttpStatusCode.Conflict, "legally confirmed death cannot be reversed by life-confirmation button");
+        check((await deceasedConfirm.Content.ReadAsStringAsync()).Contains("tưới cây trong Vườn ký ức"), "deceased life-confirmation error uses Memory Garden wording");
         As("legal");
         var history = (await client.GetFromJsonAsync<LegalHistoryDto[]>($"/api/legal/handovers/{request.RequestId}/history"))!;
         check(history.Length == 2 && history.Any(h => h.Status == "Additional_Info") && history.Any(h => h.Status == "Approved" && h.VerifierName == "legal"), "legal history retains additional-info and final decision with reviewer identity");

@@ -1,6 +1,7 @@
 using DigitalVault.DAL.Context;
 using DigitalVault.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using System.Data;
 using DigitalVaultEntity = global::DigitalVault.DAL.Entities.DigitalVault;
 
@@ -20,7 +21,10 @@ public interface IWorkflowRepository
     Task<List<OwnerDeclineRow>> OwnerDeclines(int ownerId, int[] requestIds, CancellationToken ct);
     Task<List<ExecutorOptionRow>> ExecutorOptions(int ownerId, int? vaultId, string? search, int page, int size, DateTime now, CancellationToken ct);
     Task<DateTime?> LastLifeConfirmation(int ownerId, CancellationToken ct);
+    Task<int> CountLifeCheckInDays(int ownerId, CancellationToken ct);
+    Task<(int FrequencyDays, int GracePeriodDays)> GetProofOfLifeScheduleAsync(CancellationToken ct);
     Task<DateTime> ConfirmLife(int ownerId, DateTime now, CancellationToken ct);
+    Task<DateTime> ConfirmLife(int ownerId, DateTime now, int frequencyDays, int gracePeriodDays, CancellationToken ct);
     Task<List<ProofOfLife>> ActiveProofOfLives(CancellationToken ct);
     Task<bool> HasOwnerDeathRecord(int ownerId, CancellationToken ct);
     Task<List<HandoverRequest>> OwnerDeathReports(int ownerId, CancellationToken ct);
@@ -73,8 +77,90 @@ public sealed class WorkflowRepository(DigitalVaultDbContext db) : IWorkflowRepo
         .Where(p => p.UserId == ownerId).OrderByDescending(p => p.LastPingAt)
         .Select(p => (DateTime?)p.LastPingAt).FirstOrDefaultAsync(ct);
 
-    public async Task<DateTime> ConfirmLife(int ownerId, DateTime now, CancellationToken ct)
+    public async Task<int> CountLifeCheckInDays(int ownerId, CancellationToken ct)
     {
+        var timestamps = await db.AuditLogs.AsNoTracking()
+            .Where(a => a.UserId == ownerId && a.Action == "ConfirmAlive" && a.Result == "Success")
+            .Select(a => a.Timestamp)
+            .ToListAsync(ct);
+
+        return timestamps
+            .Select(t => (t.Kind == DateTimeKind.Local ? t.ToUniversalTime() : DateTime.SpecifyKind(t, DateTimeKind.Utc)).Date)
+            .Distinct()
+            .Count();
+    }
+
+    public async Task<(int FrequencyDays, int GracePeriodDays)> GetProofOfLifeScheduleAsync(CancellationToken ct)
+    {
+        const int defaultFrequencyDays = 30;
+        const int defaultGracePeriodDays = 7;
+
+        var connection = db.Database.GetDbConnection();
+        var shouldClose = connection.State != ConnectionState.Open;
+        if (shouldClose)
+        {
+            await connection.OpenAsync(ct);
+        }
+
+        try
+        {
+            var currentTx = db.Database.CurrentTransaction?.GetDbTransaction();
+
+            await using (var checkCmd = connection.CreateCommand())
+            {
+                checkCmd.Transaction = currentTx;
+                checkCmd.CommandText = db.Database.IsNpgsql()
+                    ? """SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'SYSTEM_SETTINGS' LIMIT 1"""
+                    : """SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'SYSTEM_SETTINGS' LIMIT 1""";
+                var exists = await checkCmd.ExecuteScalarAsync(ct);
+                if (exists is null or DBNull)
+                {
+                    return (defaultFrequencyDays, defaultGracePeriodDays);
+                }
+            }
+
+            var frequencyDays = defaultFrequencyDays;
+            var gracePeriodDays = defaultGracePeriodDays;
+
+            await using var queryCmd = connection.CreateCommand();
+            queryCmd.Transaction = currentTx;
+            queryCmd.CommandText = """
+                SELECT "SettingKey", "Value"
+                FROM "SYSTEM_SETTINGS"
+                WHERE "SettingKey" IN ('proofOfLife.frequencyDays', 'proofOfLife.gracePeriodDays')
+                """;
+            await using var reader = await queryCmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                var key = reader.IsDBNull(0) ? null : reader.GetString(0);
+                var rawValue = reader.IsDBNull(1) ? null : reader.GetString(1);
+                if (!int.TryParse(rawValue, out var parsed) || parsed <= 0) continue;
+
+                if (string.Equals(key, "proofOfLife.frequencyDays", StringComparison.Ordinal))
+                    frequencyDays = parsed;
+                else if (string.Equals(key, "proofOfLife.gracePeriodDays", StringComparison.Ordinal))
+                    gracePeriodDays = parsed;
+            }
+
+            return (frequencyDays, gracePeriodDays);
+        }
+        finally
+        {
+            if (shouldClose)
+            {
+                await connection.CloseAsync();
+            }
+        }
+    }
+
+    public Task<DateTime> ConfirmLife(int ownerId, DateTime now, CancellationToken ct)
+        => ConfirmLife(ownerId, now, 30, 7, ct);
+
+    public async Task<DateTime> ConfirmLife(int ownerId, DateTime now, int frequencyDays, int gracePeriodDays, CancellationToken ct)
+    {
+        if (frequencyDays is < 1 or > 3650 || gracePeriodDays is < 0 or > 3650)
+            throw new InvalidOperationException("Proof-of-life schedule is invalid.");
+
         // PostgreSQL: khoá dòng USERS (FOR UPDATE) ở READ COMMITTED để các lần bấm của cùng một Owner chạy tuần tự và
         // câu truy vấn sau khi có khoá thấy dữ liệu mới nhất. Serializable sẽ báo lỗi 40001 thay vì chờ.
         var isolation = db.Database.IsNpgsql() ? IsolationLevel.ReadCommitted : IsolationLevel.Serializable;
@@ -86,14 +172,14 @@ public sealed class WorkflowRepository(DigitalVaultDbContext db) : IWorkflowRepo
             .OrderByDescending(p => p.LastPingAt).ThenByDescending(p => p.CheckId).FirstOrDefaultAsync(ct);
         if (proof is null)
         {
-            proof = new ProofOfLife { UserId = ownerId, FrequencyDays = 30, GracePeriodDays = 14, CreatedAt = now };
+            proof = new ProofOfLife { UserId = ownerId, FrequencyDays = frequencyDays, GracePeriodDays = gracePeriodDays, CreatedAt = now };
             db.ProofOfLives.Add(proof);
         }
-        if (proof.FrequencyDays is < 1 or > 3650 || proof.GracePeriodDays is < 0 or > 3650)
-            throw new InvalidOperationException("Proof-of-life schedule is invalid.");
+        proof.FrequencyDays = frequencyDays;
+        proof.GracePeriodDays = gracePeriodDays;
         // A request that waited for the lock must not move the clock backwards.
         if (proof.LastPingAt > now) now = proof.LastPingAt;
-        proof.LastPingAt = now; proof.NextPingDue = now.AddDays(proof.FrequencyDays);
+        proof.LastPingAt = now; proof.NextPingDue = now.AddDays(frequencyDays);
         proof.Status = "Active"; proof.MissedCount = 0; proof.UpdatedAt = now;
         db.AuditLogs.Add(new AuditLog { UserId = ownerId, Action = "ConfirmAlive", EntityType = "User", EntityId = ownerId, Result = "Success", Timestamp = now });
         await db.SaveChangesAsync(ct);

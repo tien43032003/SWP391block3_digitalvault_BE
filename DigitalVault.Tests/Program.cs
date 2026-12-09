@@ -167,6 +167,7 @@ await GoogleLoginTests.Run(Check);
 await LoginSecurityTests.Run(Check);
 await AdminFlowTests.Run(Check);
 await AssetTypeTests.Run(Check);
+await MemoryGardenTests.Run(Check);
 await DbInitializerTests.Run(Check);
 await SubscriptionLifecycleTests.Run(Check);
 try { await JwtWorkflowTests.Run(Check); }
