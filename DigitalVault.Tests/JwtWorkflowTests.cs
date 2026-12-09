@@ -52,6 +52,7 @@ internal static class JwtWorkflowTests
         builder.Services.AddControllers().AddApplicationPart(typeof(OwnerController).Assembly);
         builder.Services.AddDbContext<DigitalVaultDbContext>(o => o.UseSqlite(connection));
         builder.Services.AddScoped<IVaultRepository, VaultRepository>(); builder.Services.AddScoped<IWorkflowRepository, WorkflowRepository>();
+        builder.Services.AddScoped<ISystemSettingsService, SystemSettingsService>();
         builder.Services.AddScoped<IdentityService>(); builder.Services.AddScoped<VaultService>(); builder.Services.AddScoped<ManagementService>();
         builder.Services.AddScoped<OwnerAccountService>();
         builder.Services.AddScoped<IBeneficiaryService, BeneficiaryService>();

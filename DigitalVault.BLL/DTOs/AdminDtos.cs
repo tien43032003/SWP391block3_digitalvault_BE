@@ -216,3 +216,22 @@ public sealed class UpdateAssetTypeInput
 
     public string? Code { get; init; }
 }
+
+public sealed record SystemSettingDto(string Key, string Value, string Description, DateTime UpdatedAt);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class SystemSettingItemInput
+{
+    [Required]
+    public string Key { get; init; } = null!;
+
+    [Required]
+    public string Value { get; init; } = null!;
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class UpdateSystemSettingsInput
+{
+    [Required]
+    public List<SystemSettingItemInput> Items { get; init; } = new();
+}

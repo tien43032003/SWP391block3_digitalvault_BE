@@ -116,4 +116,12 @@ public sealed class AdminController(AdminService adminService, ManagementService
     [HttpPut("asset-types/{id:int}")]
     public Task<AdminAssetTypeDto> UpdateAssetType(int id, [FromBody] UpdateAssetTypeInput input, CancellationToken ct)
         => adminService.UpdateAssetTypeAsync(UserId, id, input, ct);
+
+    [HttpGet("settings")]
+    public Task<IReadOnlyList<SystemSettingDto>> GetSettings(CancellationToken ct)
+        => adminService.GetSettingsAsync(UserId, ct);
+
+    [HttpPut("settings")]
+    public Task<IReadOnlyList<SystemSettingDto>> UpdateSettings([FromBody] UpdateSystemSettingsInput input, CancellationToken ct)
+        => adminService.UpdateSettingsAsync(UserId, input, ct);
 }

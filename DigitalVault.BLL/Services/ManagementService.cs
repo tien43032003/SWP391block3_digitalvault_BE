@@ -9,7 +9,7 @@ using VaultEntity = global::DigitalVault.DAL.Entities.DigitalVault;
 
 namespace DigitalVault.BLL.Services;
 
-public sealed class ManagementService(IVaultRepository repository, IWorkflowRepository workflow, IDocumentStore store, DocumentProtection protection)
+public sealed class ManagementService(IVaultRepository repository, IWorkflowRepository workflow, IDocumentStore store, DocumentProtection protection, ISystemSettingsService? settings = null)
 {
     private static bool Assigned(ExecutorAssignment a) => a.Status is "Active" or "AutoAssigned";
     public async Task<VaultExecutorDto> OwnerVaultExecutor(int user, int vaultId, CancellationToken ct)
@@ -129,11 +129,25 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         return new(page, size, rows.Select(r => new ExecutorOptionDto(r.UserId, r.FullName)).ToArray());
     }
 
+    private async Task<(int FrequencyDays, int GracePeriodDays)> GetProofOfLifeScheduleAsync(CancellationToken ct)
+    {
+        if (settings is not null)
+        {
+            var freq = await settings.GetIntAsync(SystemSettingKeys.ProofOfLifeFrequencyDays, 30, ct);
+            var grace = await settings.GetIntAsync(SystemSettingKeys.ProofOfLifeGracePeriodDays, 7, ct);
+            return (freq, grace);
+        }
+        return await workflow.GetProofOfLifeScheduleAsync(ct);
+    }
+
+    private Task<int> MaxFileSizeMb(CancellationToken ct)
+        => settings?.GetIntAsync(SystemSettingKeys.UploadMaxFileSizeMb, 10, ct) ?? Task.FromResult(10);
+
     public async Task<LifeConfirmationDto> LifeConfirmation(int user, CancellationToken ct)
     {
         await Require(user, ct, VaultService.OwnerRole);
         await ProcessOverdueProofOfLives(DateTime.UtcNow, ct);
-        var (frequencyDays, gracePeriodDays) = await workflow.GetProofOfLifeScheduleAsync(ct);
+        var (frequencyDays, gracePeriodDays) = await GetProofOfLifeScheduleAsync(ct);
         var lastConfirmedAliveAt = await LastConfirmedAlive(user, ct);
         var nextDueAt = lastConfirmedAliveAt?.AddDays(frequencyDays);
         var totalCheckIns = await workflow.CountLifeCheckInDays(user, ct);
@@ -143,7 +157,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     public async Task<int> ProcessOverdueProofOfLives(DateTime now, CancellationToken ct)
     {
         var proofs = await workflow.ActiveProofOfLives(ct);
-        var (frequencyDays, gracePeriodDays) = await workflow.GetProofOfLifeScheduleAsync(ct);
+        var (frequencyDays, gracePeriodDays) = await GetProofOfLifeScheduleAsync(ct);
         var triggeredCount = 0;
         var changed = false;
 
@@ -206,7 +220,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
             if (await HandoverEvidence.FindDeathCertificate(request, store, protection, ct) is not null)
                 throw new WorkflowException(409, "Đã có hồ sơ báo tử hoặc hồ sơ bàn giao được xác nhận pháp lý. Cần giải quyết hồ sơ đó trước khi tưới cây trong Vườn ký ức.");
 
-        var (frequencyDays, gracePeriodDays) = await workflow.GetProofOfLifeScheduleAsync(ct);
+        var (frequencyDays, gracePeriodDays) = await GetProofOfLifeScheduleAsync(ct);
         var now = DateTime.SpecifyKind(await workflow.ConfirmLife(user, DateTime.UtcNow, frequencyDays, gracePeriodDays, ct), DateTimeKind.Utc);
         var totalCheckIns = await workflow.CountLifeCheckInDays(user, ct);
         return new(user, now, frequencyDays, gracePeriodDays, now.AddDays(frequencyDays), totalCheckIns);
@@ -612,7 +626,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         {
             if (file is null || (signature is null && protection.SignatureRequired))
                 throw new WorkflowException(400, "Vui lòng tải lên tệp quyết định thẩm định kèm chữ ký số (.sig).");
-            ValidateReceiptFile(file);
+            ValidateReceiptFile(file, await MaxFileSizeMb(ct));
             if (!protection.Accepts(file.Content, signature, user))
                 throw new WorkflowException(400, "Chữ ký số của người thẩm định pháp lý không hợp lệ, chứng thư số hết hạn hoặc không khớp với tệp quyết định thẩm định.");
         }
@@ -701,11 +715,11 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         var c = await BeneficiaryCase(user, id, ct);
         return Map(c.BeneficiaryReceipts.SingleOrDefault(r => r.BeneficiaryId == user) ?? throw new WorkflowException(404, "Không tìm thấy biên nhận."));
     }
-    private static void ValidateReceiptFile(UploadFile file)
+    private static void ValidateReceiptFile(UploadFile file, int maxMb)
     {
-        if (file.Content.Length > 10 * 1024 * 1024) throw new WorkflowException(413, "Tệp vượt quá 10 MB.");
+        if (file.Content.Length > (long)maxMb * 1024 * 1024) throw new WorkflowException(413, $"Tệp vượt quá {maxMb} MB.");
         if (file.Content.Length == 0 || string.IsNullOrWhiteSpace(file.FileName) || file.FileName.Length > 255 || file.FileName is "." or ".." || file.FileName.Any(char.IsControl) || file.FileName.IndexOfAny(new[] { '/', '\\', '\0' }) >= 0)
-            throw new WorkflowException(400, "Cần tệp có nội dung, tối đa 10 MB và tên tệp hợp lệ.");
+            throw new WorkflowException(400, $"Cần tệp có nội dung, tối đa {maxMb} MB và tên tệp hợp lệ.");
         if (file.FileType.Length > 50 || !new[] { "application/pdf", "image/png", "image/jpeg", "text/plain" }.Contains(file.FileType))
             throw new WorkflowException(400, "Chỉ hỗ trợ tệp PDF, PNG, JPEG và văn bản thuần.");
         var bytes = file.Content;
@@ -727,7 +741,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     {
         Validate(input); var c = await BeneficiaryCase(user, id, ct);
         if (c.Status != "Completed" || c.Request.Status != "Completed" || c.BeneficiaryReceipts.Any()) throw new WorkflowException(409, "Chỉ xác nhận được hồ sơ đã hoàn tất và chưa nhận.");
-        ValidateReceiptFile(file);
+        ValidateReceiptFile(file, await MaxFileSizeMb(ct));
         if (!protection.Accepts(file.Content, signature, user))
             throw new WorkflowException(400, "Chữ ký số không hợp lệ, chứng thư số hết hạn hoặc không khớp với tệp biên nhận.");
         var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature, "BeneficiaryReceipt"));

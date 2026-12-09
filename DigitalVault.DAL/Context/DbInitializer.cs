@@ -121,6 +121,40 @@ public static class DbInitializer
         {
             await db.SaveChangesAsync();
         }
+
+        var defaultSettings = new (string Key, string Value, string Description)[]
+        {
+            ("proofOfLife.frequencyDays", "30", "Số ngày giữa hai lần tưới cây (điểm danh)"),
+            ("proofOfLife.gracePeriodDays", "7", "Số ngày ân hạn sau khi quá hạn"),
+            ("upload.maxFileSizeMb", "10", "Dung lượng tối đa mỗi tệp (MB)"),
+            ("otp.expiryMinutes", "5", "Thời hạn mã OTP (phút)"),
+            ("dispute.reviewDays", "7", "Số ngày để người thẩm định xử lý khiếu nại")
+        };
+
+        var existingKeys = await db.SystemSettings
+            .Select(x => x.SettingKey)
+            .ToListAsync();
+        var existingKeySet = new HashSet<string>(existingKeys, StringComparer.Ordinal);
+        var settingsAdded = false;
+
+        foreach (var (key, value, description) in defaultSettings)
+        {
+            if (existingKeySet.Contains(key)) continue;
+            db.SystemSettings.Add(new SystemSetting
+            {
+                SettingKey = key,
+                Value = value,
+                Description = description,
+                UpdatedAt = now,
+                UpdatedBy = null
+            });
+            settingsAdded = true;
+        }
+
+        if (settingsAdded)
+        {
+            await db.SaveChangesAsync();
+        }
     }
 
     private static string HashPassword(string password)

@@ -98,6 +98,7 @@ internal static class GoogleLoginTests
         builder.Services.AddControllers().AddApplicationPart(typeof(GoogleAuthController).Assembly);
         builder.Services.AddDbContext<DigitalVaultDbContext>(o => o.UseSqlite(connection));
         builder.Services.AddScoped<IVaultRepository, VaultRepository>();
+        builder.Services.AddScoped<ISystemSettingsService, SystemSettingsService>();
         builder.Services.AddScoped<IdentityService>();
         builder.Services.AddScoped<VaultService>();
         builder.Services.AddSingleton(new SecurityOptions());

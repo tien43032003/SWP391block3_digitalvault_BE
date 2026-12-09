@@ -14,10 +14,12 @@ public abstract class VaultController : ControllerBase
 {
     protected int UserId => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : throw new WorkflowException(401, "Authentication required.");
     protected string SessionId => User.FindFirstValue("vault_session") ?? throw new WorkflowException(401, "Login required.");
-    protected static async Task<UploadFile> ReadUpload(IFormFile file, CancellationToken ct)
+    protected async Task<UploadFile> ReadUpload(IFormFile file, CancellationToken ct)
     {
-        if (file.Length > 10 * 1024 * 1024) throw new WorkflowException(413, "File exceeds 10 MB.");
-        if (file.Length <= 0) throw new WorkflowException(400, "File must not be empty.");
+        var settings = HttpContext?.RequestServices.GetService<ISystemSettingsService>();
+        var maxMb = settings is null ? 10 : await settings.GetIntAsync(SystemSettingKeys.UploadMaxFileSizeMb, 10, ct);
+        if (file.Length > (long)maxMb * 1024 * 1024) throw new WorkflowException(413, $"Tệp vượt quá dung lượng tối đa {maxMb} MB.");
+        if (file.Length <= 0) throw new WorkflowException(400, "Tệp tải lên không được để trống.");
         using var buffer = new MemoryStream(); await file.CopyToAsync(buffer, ct);
         return new UploadFile(Path.GetFileName(file.FileName), file.ContentType, buffer.ToArray());
     }

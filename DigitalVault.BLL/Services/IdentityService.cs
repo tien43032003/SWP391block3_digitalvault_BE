@@ -10,9 +10,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DigitalVault.BLL.Services;
 
-public sealed class IdentityService(IVaultRepository repository, IOtpSender? sender = null, TimeProvider? time = null)
+public sealed class IdentityService(IVaultRepository repository, IOtpSender? sender = null, TimeProvider? time = null, ISystemSettingsService? settings = null)
 {
     private DateTime UtcNow => (time ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+    private Task<int> OtpExpiryMinutesAsync(CancellationToken ct)
+        => settings?.GetIntAsync(SystemSettingKeys.OtpExpiryMinutes, 5, ct) ?? Task.FromResult(5);
 
     private sealed record PasswordChangeChallenge(
         int UserId,
@@ -38,7 +40,8 @@ public sealed class IdentityService(IVaultRepository repository, IOtpSender? sen
     private sealed record ForgotPasswordChallenge(
         int UserId,
         string Email,
-        DateTime Expires
+        DateTime Expires,
+        int ExpiryMinutes = 5
     )
     {
         public byte[] CodeHash { get; set; } = Array.Empty<byte>();
@@ -241,6 +244,7 @@ public sealed class IdentityService(IVaultRepository repository, IOtpSender? sen
         if (sender is null)
             throw new WorkflowException(503, "Dịch vụ gửi email OTP chưa được cấu hình.");
 
+        var expiryMinutes = await OtpExpiryMinutesAsync(ct);
         await _registerLock.WaitAsync(ct);
         try
         {
@@ -255,10 +259,10 @@ public sealed class IdentityService(IVaultRepository repository, IOtpSender? sen
 
             var code = RandomNumberGenerator.GetInt32(1000000).ToString("D6");
             var challengeId = Guid.NewGuid().ToString("N");
-            var expires = now.AddMinutes(5);
+            var expires = now.AddMinutes(expiryMinutes);
 
             var subject = "DigitalVault - Xác nhận đăng ký tài khoản";
-            var body = $"Xin chào {name},\n\nMã OTP xác nhận đăng ký tài khoản DigitalVault của bạn là: {code}\n\nMã có hiệu lực trong 5 phút. Vui lòng không chia sẻ mã này cho bất kỳ ai.\n\nTrân trọng,\nĐội ngũ DigitalVault";
+            var body = $"Xin chào {name},\n\nMã OTP xác nhận đăng ký tài khoản DigitalVault của bạn là: {code}\n\nMã có hiệu lực trong {expiryMinutes} phút. Vui lòng không chia sẻ mã này cho bất kỳ ai.\n\nTrân trọng,\nĐội ngũ DigitalVault";
 
             await sender.SendEmail(email, subject, body, ct);
 
@@ -269,7 +273,7 @@ public sealed class IdentityService(IVaultRepository repository, IOtpSender? sen
             _pendingRegistrations[challengeId] = new PendingRegistration(input, codeHash, expires);
             _registerOtpSent[email] = now;
 
-            return new RegisterChallengeDto(challengeId, 300, "Mã OTP xác nhận đã được gửi đến email của bạn.");
+            return new RegisterChallengeDto(challengeId, expiryMinutes * 60, "Mã OTP xác nhận đã được gửi đến email của bạn.");
         }
         finally
         {
@@ -467,6 +471,7 @@ public sealed class IdentityService(IVaultRepository repository, IOtpSender? sen
         if (auth is null || !VerifyPassword(input.OldPassword, auth.PasswordHash))
             throw new WorkflowException(400, "Mật khẩu hiện tại không chính xác.");
 
+        var expiryMinutes = await OtpExpiryMinutesAsync(ct);
         await _passwordLock.WaitAsync(ct);
         try
         {
@@ -481,10 +486,10 @@ public sealed class IdentityService(IVaultRepository repository, IOtpSender? sen
 
             var code = RandomNumberGenerator.GetInt32(1000000).ToString("D6");
             var challengeId = Guid.NewGuid().ToString("N");
-            var expires = now.AddMinutes(5);
+            var expires = now.AddMinutes(expiryMinutes);
 
             var subject = "DigitalVault - Mã xác nhận đổi mật khẩu";
-            var body = $"Xin chào {user.FullName},\n\nMã OTP xác nhận đổi mật khẩu tài khoản DigitalVault của bạn là: {code}\n\nMã có hiệu lực trong 5 phút. Vui lòng không chia sẻ mã này cho bất kỳ ai.\n\nTrân trọng,\nĐội ngũ DigitalVault";
+            var body = $"Xin chào {user.FullName},\n\nMã OTP xác nhận đổi mật khẩu tài khoản DigitalVault của bạn là: {code}\n\nMã có hiệu lực trong {expiryMinutes} phút. Vui lòng không chia sẻ mã này cho bất kỳ ai.\n\nTrân trọng,\nĐội ngũ DigitalVault";
 
             await sender.SendEmail(user.Email, subject, body, ct);
 
@@ -495,7 +500,7 @@ public sealed class IdentityService(IVaultRepository repository, IOtpSender? sen
             _passwordChallenges[challengeId] = new PasswordChangeChallenge(userId, HashPassword(input.NewPassword), codeHash, expires);
             _passwordOtpSent[userId] = now;
 
-            return new ChangePasswordChallengeDto(challengeId, 300, "Mã OTP xác nhận đã được gửi đến email của bạn.");
+            return new ChangePasswordChallengeDto(challengeId, expiryMinutes * 60, "Mã OTP xác nhận đã được gửi đến email của bạn.");
         }
         finally
         {
@@ -574,6 +579,7 @@ public sealed class IdentityService(IVaultRepository repository, IOtpSender? sen
         if (sender is null)
             throw new WorkflowException(503, "Dịch vụ gửi email OTP chưa được cấu hình.");
 
+        var expiryMinutes = await OtpExpiryMinutesAsync(ct);
         await _forgotPasswordLock.WaitAsync(ct);
         try
         {
@@ -590,22 +596,22 @@ public sealed class IdentityService(IVaultRepository repository, IOtpSender? sen
             if (user is not null && user.Status == "Active")
             {
                 var code = RandomNumberGenerator.GetInt32(1000000).ToString("D6");
-                var expires = now.AddMinutes(5);
+                var expires = now.AddMinutes(expiryMinutes);
 
                 var subject = "DigitalVault - Mã xác nhận đặt lại mật khẩu";
-                var body = $"Xin chào {user.FullName},\n\nMã OTP đặt lại mật khẩu tài khoản DigitalVault của bạn là: {code}\n\nMã có hiệu lực trong 5 phút. Vui lòng không chia sẻ mã này cho bất kỳ ai.\n\nTrân trọng,\nĐội ngũ DigitalVault";
+                var body = $"Xin chào {user.FullName},\n\nMã OTP đặt lại mật khẩu tài khoản DigitalVault của bạn là: {code}\n\nMã có hiệu lực trong {expiryMinutes} phút. Vui lòng không chia sẻ mã này cho bất kỳ ai.\n\nTrân trọng,\nĐội ngũ DigitalVault";
 
                 await sender.SendEmail(email, subject, body, ct);
 
                 var codeHash = SHA256.HashData(Encoding.UTF8.GetBytes(email + ":" + code));
-                _forgotPasswordChallenges[email] = new ForgotPasswordChallenge(user.UserId, email, expires)
+                _forgotPasswordChallenges[email] = new ForgotPasswordChallenge(user.UserId, email, expires, expiryMinutes)
                 {
                     CodeHash = codeHash
                 };
             }
 
             _forgotPasswordOtpSent[email] = now;
-            return new ForgotPasswordResponseDto(300, "Nếu email tồn tại trong hệ thống, mã OTP đặt lại mật khẩu đã được gửi.");
+            return new ForgotPasswordResponseDto(expiryMinutes * 60, "Nếu email tồn tại trong hệ thống, mã OTP đặt lại mật khẩu đã được gửi.");
         }
         finally
         {
@@ -643,7 +649,7 @@ public sealed class IdentityService(IVaultRepository repository, IOtpSender? sen
             state.ResetTokenHash = SHA256.HashData(Encoding.UTF8.GetBytes(email + ":token:" + resetToken));
             state.Attempts = 0;
 
-            return new VerifyForgotPasswordOtpResponseDto(resetToken, 300, "Xác thực mã OTP thành công.");
+            return new VerifyForgotPasswordOtpResponseDto(resetToken, state.ExpiryMinutes * 60, "Xác thực mã OTP thành công.");
         }
     }
 

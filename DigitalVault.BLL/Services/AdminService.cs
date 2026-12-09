@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DigitalVault.BLL.Services;
 
-public sealed class AdminService(IVaultRepository repository)
+public sealed class AdminService(IVaultRepository repository, ISystemSettingsService? systemSettings = null)
 {
     private async Task<User> RequireAdmin(int adminUserId, CancellationToken ct)
     {
@@ -659,6 +659,22 @@ public sealed class AdminService(IVaultRepository repository)
         return new AdminAssetTypeDto(entity.TypeId, entity.Code, entity.Name, entity.IsActive, entity.SortOrder);
     }
 
+    public async Task<IReadOnlyList<SystemSettingDto>> GetSettingsAsync(int adminUserId, CancellationToken ct)
+    {
+        await RequireAdmin(adminUserId, ct);
+        var service = systemSettings ?? new SystemSettingsService(repository);
+        return await service.GetAllAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<SystemSettingDto>> UpdateSettingsAsync(int adminUserId, UpdateSystemSettingsInput input, CancellationToken ct)
+    {
+        await RequireAdmin(adminUserId, ct);
+        if (!Validator.TryValidateObject(input, new ValidationContext(input), new List<ValidationResult>(), true))
+            throw new WorkflowException(400, "Thông tin cấu hình hệ thống không hợp lệ.");
+        var service = systemSettings ?? new SystemSettingsService(repository);
+        return await service.UpdateAsync(adminUserId, input, ct);
+    }
+
 
     // 1. Lấy danh sách Audit Logs cho Step 2 (Giám sát & Cảnh báo)
     public async Task<PageDto<AuditLogDto>> GetAuditLogsAsync(int adminUserId, int page, int pageSize, string? action, CancellationToken ct)
@@ -766,6 +782,7 @@ public sealed class AdminService(IVaultRepository repository)
         ["DeactivateSubscriptionPlan"] = "Ngừng kích hoạt gói dịch vụ",
         ["DeleteSubscriptionPlan"] = "Xóa gói dịch vụ ngừng bán",
         ["UpdateSystemConfig"] = "Cập nhật cấu hình hệ thống",
+        ["UpdateSystemSettings"] = "Cập nhật thông số hệ thống",
         ["RotateEncryptionKeys"] = "Xoay vòng khóa mã hóa",
         ["TestIntegrationConnection"] = "Kiểm tra kết nối tích hợp"
     };
@@ -801,6 +818,7 @@ public sealed class AdminService(IVaultRepository repository)
         "HandoverCase" => "Hồ sơ thừa kế",
         "SubscriptionPlan" => "Gói dịch vụ",
         "SystemConfig" => "Cấu hình hệ thống",
+        "SystemSetting" => "Thông số hệ thống",
         "EncryptionKey" => "Khóa mã hóa",
         "Integration" => "Tích hợp dịch vụ",
         _ => entityType

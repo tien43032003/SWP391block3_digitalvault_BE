@@ -36,6 +36,8 @@ public interface IVaultRepository
     Task<AssetType?> AssetTypeByCode(string code, CancellationToken ct);
     Task<bool> IsActiveAssetTypeCode(string code, CancellationToken ct);
     void AddAssetType(AssetType assetType);
+    Task<List<SystemSetting>> GetSystemSettings(CancellationToken ct);
+    Task<SystemSetting?> GetSystemSetting(string key, CancellationToken ct);
     void Add<T>(T entity) where T : class;
     Task Save(CancellationToken ct);
 }
@@ -212,6 +214,12 @@ public sealed class VaultRepository(DigitalVaultDbContext db) : IVaultRepository
         => db.AssetTypes.AnyAsync(x => x.IsActive && x.Code.ToUpper() == code.ToUpper(), ct);
 
     public void AddAssetType(AssetType assetType) => db.AssetTypes.Add(assetType);
+
+    public Task<List<SystemSetting>> GetSystemSettings(CancellationToken ct)
+        => db.SystemSettings.OrderBy(x => x.SettingKey).ToListAsync(ct);
+
+    public Task<SystemSetting?> GetSystemSetting(string key, CancellationToken ct)
+        => db.SystemSettings.SingleOrDefaultAsync(x => x.SettingKey == key, ct);
 
     public async Task Save(CancellationToken ct)
     {

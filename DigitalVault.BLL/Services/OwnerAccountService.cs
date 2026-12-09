@@ -74,6 +74,7 @@ public sealed class OwnerAccountService(
         ["DeactivateSubscriptionPlan"] = "Ngừng gói dịch vụ",
         ["DeleteSubscriptionPlan"] = "Xóa gói dịch vụ",
         ["UpdateSystemConfig"] = "Cập nhật cấu hình hệ thống",
+        ["UpdateSystemSettings"] = "Cập nhật thông số hệ thống",
         ["RotateEncryptionKeys"] = "Xoay vòng khóa mã hóa",
         ["TestIntegrationConnection"] = "Kiểm tra kết nối tích hợp",
         ["AdminCreateUser"] = "Admin tạo người dùng",

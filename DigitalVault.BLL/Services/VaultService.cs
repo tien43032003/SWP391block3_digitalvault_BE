@@ -20,7 +20,8 @@ public sealed class VaultService(
     IOtpSender mailSender,
    IConfiguration configuration,
     IWorkflowRepository? workflow = null,
-    SubscriptionQuotaService? quotas = null)
+    SubscriptionQuotaService? quotas = null,
+    ISystemSettingsService? settings = null)
 {
     public const string OwnerRole = "Owner";
     public const string ExecutorRole = "Executor";
@@ -152,7 +153,7 @@ public sealed class VaultService(
     public async Task<HandoverDto> CreateHandoverRequest(int user, int vaultId, string requestType, CancellationToken ct)
     {
         if (requestType != "Inheritance") throw new WorkflowException(400, "Chỉ hỗ trợ hồ sơ thừa kế.");
-        return await new ManagementService(repository, workflow ?? throw new WorkflowException(503, "Hệ thống chưa cấu hình lưu trữ quy trình bàn giao."), store, protection).CreateRequest(user, vaultId, ct);
+        return await new ManagementService(repository, workflow ?? throw new WorkflowException(503, "Hệ thống chưa cấu hình lưu trữ quy trình bàn giao."), store, protection, settings).CreateRequest(user, vaultId, ct);
     }
 
     public async Task<PageDto<AssetDto>> OwnerAssets(int user, int page, int pageSize, CancellationToken ct, int? vaultId = null)
@@ -260,11 +261,14 @@ public sealed class VaultService(
         }
     }
 
-    private static void Validate(UploadFile file)
+    private Task<int> MaxFileSizeMb(CancellationToken ct)
+        => settings?.GetIntAsync(SystemSettingKeys.UploadMaxFileSizeMb, 10, ct) ?? Task.FromResult(10);
+
+    private static void Validate(UploadFile file, int maxMb)
     {
-        if (file.Content.Length > 10 * 1024 * 1024) throw new WorkflowException(413, "Tệp vượt quá 10 MB.");
+        if (file.Content.Length > (long)maxMb * 1024 * 1024) throw new WorkflowException(413, $"Tệp vượt quá {maxMb} MB.");
         if (file.Content.Length == 0 || string.IsNullOrWhiteSpace(file.FileName) || file.FileName.Length > 255 || file.FileName is "." or ".." || file.FileName.Any(char.IsControl) || file.FileName.IndexOfAny(new[] { '/', '\\', '\0' }) >= 0)
-            throw new WorkflowException(400, "Cần tệp có nội dung, tối đa 10 MB và tên tệp hợp lệ.");
+            throw new WorkflowException(400, $"Cần tệp có nội dung, tối đa {maxMb} MB và tên tệp hợp lệ.");
         if (file.FileType.Length > 50 || !new[] { "application/pdf", "image/png", "image/jpeg", "text/plain" }.Contains(file.FileType))
             throw new WorkflowException(400, "Chỉ hỗ trợ tệp PDF, PNG, JPEG và văn bản thuần.");
         var bytes = file.Content;
@@ -305,7 +309,7 @@ public sealed class VaultService(
             if (!asset.BeneficiaryAssignments.Any(a => a.BeneficiaryId == beneficiaryId && a.Status == "Active"))
                 throw new WorkflowException(409, "Hãy chọn người thụ hưởng đã được phân bổ; tải giấy tờ không tạo phân bổ mới.");
         }
-        Validate(file); RequireSignature(file, signature, user);
+        Validate(file, await MaxFileSizeMb(ct)); RequireSignature(file, signature, user);
         var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature));
         if (quotas is not null) await quotas.EnsureStorageAvailable(user, protectedBytes.LongLength, ct);
         var path = await store.Write(protectedBytes, ct);
@@ -390,7 +394,7 @@ public sealed class VaultService(
         var r = await Executed(user, request, ct);
         if (r.Status is not ("Draft" or "Rejected" or "Additional_Info")) throw new WorkflowException(409, "Chỉ sửa được giấy tờ trước khi nộp thẩm định.");
         if (purpose is not ("DeathCertificate" or "Evidence")) throw new WorkflowException(400, "Loại giấy tờ bàn giao không hợp lệ.");
-        Validate(file); if (signature is not null) RequireSignature(file, signature, user);
+        Validate(file, await MaxFileSizeMb(ct)); if (signature is not null) RequireSignature(file, signature, user);
         using var quotaLock = quotas is null ? null : await quotas.LockUser(r.Vault.OwnerId, ct);
         var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature, purpose));
         if (quotas is not null) await quotas.EnsureStorageAvailable(r.Vault.OwnerId, protectedBytes.LongLength, ct);
@@ -419,7 +423,7 @@ public sealed class VaultService(
         if (r.Status != "Approved" && r.Status != "In_Progress") throw new WorkflowException(409, "Hồ sơ phải đã được duyệt hoặc đang thực hiện.");
         if (!r.LegalVerifications.Any(x => x.Status == "Approved") || r.HandoverCases.Count == 0)
             throw new WorkflowException(409, "Hồ sơ cần được thẩm định chấp thuận và có phần bàn giao.");
-        Validate(file); RequireSignature(file, signature, user);
+        Validate(file, await MaxFileSizeMb(ct)); RequireSignature(file, signature, user);
         using var quotaLock = quotas is null ? null : await quotas.LockUser(r.Vault.OwnerId, ct);
         var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature));
         if (quotas is not null) await quotas.EnsureStorageAvailable(r.Vault.OwnerId, protectedBytes.LongLength, ct);
@@ -460,7 +464,7 @@ public sealed class VaultService(
             throw new WorkflowException(400, "Cần người thẩm định pháp lý không liên quan đến hồ sơ.");
         if (comment?.Length > 2000) throw new WorkflowException(400, "Ghi chú tối đa 2000 ký tự.");
         await HandoverEvidence.RequireDeathCertificate(r, store, protection, ct);
-        Validate(file);
+        Validate(file, await MaxFileSizeMb(ct));
         if (signature is not null) RequireSignature(file, signature, user);
         using var quotaLock = quotas is null ? null : await quotas.LockUser(r.Vault.OwnerId, ct);
         var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature, "Evidence"));
