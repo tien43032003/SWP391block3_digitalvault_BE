@@ -15,6 +15,8 @@ public static class DependencyInjection
         services.AddScoped<IVnPayService>(serviceProvider => new VnPayService(
             serviceProvider.GetRequiredService<IVnPayPaymentRepository>(),
             vnPayOptions));
+        services.AddScoped<ISigningKeyService, SigningKeyService>();
+        services.AddScoped<IDocumentService, DocumentService>();
 
         return services;
     }

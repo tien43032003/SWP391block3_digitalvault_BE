@@ -60,6 +60,8 @@ public partial class DigitalVaultDbContext : DbContext
 
     public virtual DbSet<UserSubscription> UserSubscriptions { get; set; }
 
+    public virtual DbSet<UserSigningKey> UserSigningKeys { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<AssetDocument>(entity =>
