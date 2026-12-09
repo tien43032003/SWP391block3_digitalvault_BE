@@ -32,7 +32,7 @@ public sealed class OwnerAccountService(
         ["DeleteAsset"] = "Xóa tài sản",
         ["RevokeAsset"] = "Thu hồi tài sản",
         ["AssignBeneficiary"] = "Chỉ định người thụ hưởng",
-        ["UpdateAllocation"] = "Sửa phân bổ người thụ hưởng",
+        ["UpdateAllocation"] = "Cập nhật thông tin đồng sở hữu",
         ["RemoveBeneficiary"] = "Xóa người thụ hưởng",
         ["RevokeAllocation"] = "Thu hồi phân bổ",
         ["AcceptBeneficiaryAssignment"] = "Chấp nhận thụ hưởng",

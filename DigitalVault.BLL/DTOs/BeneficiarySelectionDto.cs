@@ -7,5 +7,6 @@ namespace DigitalVault.BLL.DTOs;
 public sealed class AssignBeneficiaryInput
 {
     [Required, EmailAddress, StringLength(150)] public string Email { get; init; } = null!;
-    [Range(typeof(decimal), "0.01", "100")] public decimal Allocation { get; init; } = 100m;
+    public string? Relationship { get; init; }
+    public decimal? Allocation { get; init; }
 }

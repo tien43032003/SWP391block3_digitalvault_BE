@@ -170,7 +170,7 @@ public sealed class VaultService(
         await Role(user, OwnerRole, ct);
         ManagementService.Paging(page, pageSize);
         var assets = asset.HasValue ? new List<DigitalAsset> { await Owned(user, asset.Value, ct) } : await repository.OwnerAssets(user, ct);
-        var allItems = assets.SelectMany(a => a.BeneficiaryAssignments.Select(b => new BeneficiaryDto(a.AssetId, b.BeneficiaryId, b.Beneficiary.FullName, b.Allocation, b.Status))).ToArray();
+        var allItems = assets.SelectMany(a => a.BeneficiaryAssignments.Select(b => new BeneficiaryDto(a.AssetId, b.BeneficiaryId, b.Beneficiary.FullName, b.Allocation, b.Status, b.Relationship))).ToArray();
         var items = allItems.Skip((page - 1) * pageSize).Take(pageSize).ToArray();
         return new PageDto<BeneficiaryDto>(page, pageSize, items);
     }
@@ -180,7 +180,7 @@ public sealed class VaultService(
         var asset = await Owned(owner, assetId, ct);
         await HandoverEvidence.EnsureOwnerNotDeceased(owner, workflow, store, protection, ct);
         ValidateInput(input);
-        if (decimal.Round(input.Allocation, 2) != input.Allocation) throw new WorkflowException(400, "Tỷ lệ chỉ được tối đa hai chữ số thập phân.");
+        var relationship = RelationshipHelper.NormalizeOrThrow(input.Relationship);
         if (asset.Status != "Active" || asset.Vault.Status != "Active") throw new WorkflowException(409, "Kho hoặc tài sản không còn hoạt động.");
         Editable(asset.Vault); asset.Vault.UpdatedAt = RecordVersion.Next(asset.Vault.UpdatedAt);
 
@@ -200,8 +200,6 @@ public sealed class VaultService(
             throw new WorkflowException(409, "Tài khoản người nhận đã có hồ sơ báo tử kèm giấy chứng tử, không thể chỉ định làm người thụ hưởng.");
         if (asset.BeneficiaryAssignments.Any(x => x.BeneficiaryId == recipient.UserId && (x.Status == "Active" || x.Status == "Pending")))
             throw new WorkflowException(409, "Người này đã được gán cho tài sản.");
-        if (asset.BeneficiaryAssignments.Where(x => x.Status == "Active").Sum(x => x.Allocation) + input.Allocation > 100m)
-            throw new WorkflowException(409, "Tổng tỷ lệ phân bổ không được vượt quá 100%.");
         var now = DateTime.UtcNow;
         if (!recipient.Roles.Any(x => x.RoleName == BeneficiaryRole))
         {
@@ -214,7 +212,8 @@ public sealed class VaultService(
         {
             AssetId = assetId,
             BeneficiaryId = recipient.UserId,
-            Allocation = input.Allocation,
+            Allocation = 100m,
+            Relationship = relationship,
             Status = "Active",
             CreatedAt = now,
             UpdatedAt = now
@@ -228,7 +227,7 @@ public sealed class VaultService(
             await repository.Save(ct);
         }
         catch (RepositoryDuplicateException) { throw new WorkflowException(409, "Danh sách người thụ hưởng vừa thay đổi. Hãy tải lại rồi thử lại."); }
-        return new BeneficiaryDto(assetId, recipient.UserId, recipient.FullName, assignment.Allocation, assignment.Status);
+        return new BeneficiaryDto(assetId, recipient.UserId, recipient.FullName, assignment.Allocation, assignment.Status, assignment.Relationship);
     }
 
     private async Task SendInvitationEmailAsync(string toEmail, string registerUrl, CancellationToken ct)

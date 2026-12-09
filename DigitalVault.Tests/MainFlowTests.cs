@@ -98,15 +98,15 @@ internal static class MainFlowTests
         var selectionPath = $"/api/owner/assets/{asset.AssetId}/beneficiaries";
         check((await other.PostAsJsonAsync(selectionPath, new { email = "mainflow@example.test", allocation = 100 })).StatusCode == HttpStatusCode.NotFound, "only the asset owner can designate a beneficiary");
         check((await client.PostAsJsonAsync(selectionPath, new { email = "mainflow@example.test", allocation = 100 })).StatusCode == HttpStatusCode.BadRequest, "beneficiary selection rejects self-inheritance");
-        check((await client.PostAsJsonAsync(selectionPath, new { email = "missing@example.test", allocation = 100 })).StatusCode == HttpStatusCode.NotFound, "beneficiary must have an existing active account");
-        check((await client.PostAsJsonAsync(selectionPath, new { email = "otherflow@example.test", allocation = 0 })).StatusCode == HttpStatusCode.BadRequest, "beneficiary allocation must be positive");
-        check((await client.PostAsJsonAsync(selectionPath, new { email = "otherflow@example.test", allocation = 1.001m })).StatusCode == HttpStatusCode.BadRequest, "beneficiary allocation respects decimal(5,2) precision");
+        check((await client.PostAsJsonAsync(selectionPath, new { email = "missing@example.test" })).StatusCode == HttpStatusCode.NotFound, "beneficiary must have an existing active account");
+        check((await client.PostAsJsonAsync(selectionPath, new { email = "otherflow@example.test", relationship = "Friend" })).StatusCode == HttpStatusCode.BadRequest, "beneficiary selection rejects invalid relationship");
+        check((await client.PostAsJsonAsync(selectionPath, new { email = "otherflow@example.test", relationship = "   " })).StatusCode == HttpStatusCode.BadRequest, "beneficiary selection rejects blank relationship");
         check((await client.PostAsJsonAsync(selectionPath, new { email = "otherflow@example.test", allocation = 60, role = "Admin" })).StatusCode == HttpStatusCode.BadRequest, "beneficiary selection cannot grant caller-supplied privileged role");
         var chosenResponse = await client.PostAsJsonAsync(selectionPath, new { email = " OTHERFLOW@EXAMPLE.TEST ", allocation = 60 });
         var chosen = (await chosenResponse.Content.ReadFromJsonAsync<BeneficiaryDto>())!;
-        check(chosenResponse.StatusCode == HttpStatusCode.Created && chosen.Allocation == 60 && chosen.Status == "Active", "owner can select a registered owner as beneficiary by normalized email");
+        check(chosenResponse.StatusCode == HttpStatusCode.Created && chosen.Allocation == 100 && chosen.Relationship == "Other" && chosen.Status == "Active", "owner can select a registered owner as beneficiary by normalized email with default Other relationship and persisted 100 allocation");
         check((await client.GetFromJsonAsync<PageDto<BeneficiaryDto>>($"/api/owner/beneficiaries?assetId={asset.AssetId}"))!.Items.Single().BeneficiaryId == chosen.BeneficiaryId, "owner beneficiary list returns the selected user ID for subsequent upload");
-        check((await client.PostAsJsonAsync(selectionPath, new { email = "otherflow@example.test", allocation = 10 })).StatusCode == HttpStatusCode.Conflict, "duplicate active beneficiary assignment is rejected");
+        check((await client.PostAsJsonAsync(selectionPath, new { email = "otherflow@example.test", relationship = "Spouse" })).StatusCode == HttpStatusCode.Conflict, "duplicate active beneficiary assignment is rejected");
         var otpResponse = await other.PostAsJsonAsync("/api/beneficiary/otp/request", new { });
         var challenge = (await otpResponse.Content.ReadFromJsonAsync<OtpChallenge>())!;
         check(otpResponse.StatusCode == HttpStatusCode.OK, "designated user can request beneficiary OTP without losing owner session");
@@ -115,25 +115,27 @@ internal static class MainFlowTests
         check((await other.GetFromJsonAsync<PageDto<InheritanceDto>>("/api/beneficiary/assets"))!.Items.Count == 0, "designation and OTP do not prematurely release assets without legal handover");
         check((await other.GetAsync($"/api/owner/assets/{asset.AssetId}")).StatusCode == HttpStatusCode.NotFound, "beneficiary role does not grant ownership of someone else's asset");
         await client.PostAsJsonAsync("/api/auth/register", new { fullName = "Third User", email = "thirdflow@example.test", password = "Registration123!", confirmPassword = "Registration123!" });
-        check((await client.PostAsJsonAsync(selectionPath, new { email = "thirdflow@example.test", allocation = 50 })).StatusCode == HttpStatusCode.Conflict, "combined beneficiary allocation cannot exceed 100 percent");
+        check((await client.PostAsJsonAsync(selectionPath, new { email = "thirdflow@example.test", relationship = "InvalidTier" })).StatusCode == HttpStatusCode.BadRequest, "invalid relationship fails before granting beneficiary role");
         await using (var scope = app.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<DigitalVaultDbContext>();
             var rejected = await db.Users.Include(x => x.Roles).SingleAsync(x => x.Email == "thirdflow@example.test");
-            check(rejected.Roles.All(x => x.RoleName != VaultService.BeneficiaryRole), "failed allocation validation does not grant beneficiary role");
+            check(rejected.Roles.All(x => x.RoleName != VaultService.BeneficiaryRole), "failed relationship validation does not grant beneficiary role");
             rejected.Status = "Inactive";
             await db.SaveChangesAsync();
         }
-        check((await client.PostAsJsonAsync(selectionPath, new { email = "thirdflow@example.test", allocation = 40 })).StatusCode == HttpStatusCode.NotFound, "inactive recipient cannot be designated");
+        check((await client.PostAsJsonAsync(selectionPath, new { email = "thirdflow@example.test", relationship = "Child" })).StatusCode == HttpStatusCode.NotFound, "inactive recipient cannot be designated");
         await using (var scope = app.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<DigitalVaultDbContext>();
             (await db.Users.SingleAsync(x => x.Email == "thirdflow@example.test")).Status = "Active";
             await db.SaveChangesAsync();
         }
-        check((await client.PostAsJsonAsync(selectionPath, new { email = "thirdflow@example.test", allocation = 40 })).StatusCode == HttpStatusCode.Created, "second beneficiary can receive the remaining allocation");
+        var secondCoOwnerResponse = await client.PostAsJsonAsync(selectionPath, new { email = "thirdflow@example.test", relationship = "child" });
+        var secondCoOwner = (await secondCoOwnerResponse.Content.ReadFromJsonAsync<BeneficiaryDto>())!;
+        check(secondCoOwnerResponse.StatusCode == HttpStatusCode.Created && secondCoOwner.Allocation == 100 && secondCoOwner.Relationship == "Child", "multiple co-owners on the same asset are allowed with normalized relationship");
         var allocations = (await client.GetFromJsonAsync<PageDto<BeneficiaryDto>>($"/api/owner/beneficiaries?assetId={asset.AssetId}"))!.Items;
-        check(allocations.Count == 2 && allocations.Sum(x => x.Allocation) == 100, "multiple beneficiary assignments persist with a total allocation of 100 percent");
+        check(allocations.Count == 2 && allocations.All(x => x.Allocation == 100) && allocations.Any(x => x.Relationship == "Other") && allocations.Any(x => x.Relationship == "Child"), "multiple co-owner assignments persist with 100 allocation and distinct relationships");
         var secondAssetResponse = await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = vault.VaultId, name = "Second Asset", type = "Other" });
         var secondAsset = (await secondAssetResponse.Content.ReadFromJsonAsync<AssetDto>())!;
         check((await client.PostAsJsonAsync($"/api/owner/assets/{secondAsset.AssetId}/beneficiaries", new { email = "otherflow@example.test", allocation = 100 })).StatusCode == HttpStatusCode.Created, "same beneficiary can be designated for a second asset");

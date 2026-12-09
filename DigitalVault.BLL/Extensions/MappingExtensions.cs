@@ -58,7 +58,7 @@ public static class MappingExtensions
     }
 
     public static AssignmentDto ToDto(this BeneficiaryAssignment a)
-        => new(a.AssignmentId, a.AssetId, a.BeneficiaryId, a.Beneficiary.FullName, a.Allocation, a.Status);
+        => new(a.AssignmentId, a.AssetId, a.BeneficiaryId, a.Beneficiary.FullName, a.Allocation, a.Status, a.Relationship);
 
     public static ReceiptDto ToDto(this BeneficiaryReceipt r)
         => new(r.ReceiptId, r.HandoverId, r.BeneficiaryId, r.Status, r.ConfirmationNote, r.ConfirmedAt);

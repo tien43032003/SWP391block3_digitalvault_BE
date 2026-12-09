@@ -314,25 +314,34 @@ internal static class JwtWorkflowTests
         await Expect(await client.PutAsJsonAsync($"/api/owner/assets/{editable.Asset}", new { name = "Updated asset", type = "Document" }), HttpStatusCode.OK, "owner updates asset");
         As("other"); await Expect(await client.PutAsJsonAsync($"/api/owner/vaults/{editable.Vault}", new { name = "Other" }), HttpStatusCode.NotFound, "another owner cannot update vault");
         As("owner"); var allocations = (await client.GetFromJsonAsync<PageDto<AssignmentDto>>($"/api/owner/assets/{editable.Asset}/allocations"))!.Items; var assignment = allocations.Single().AssignmentId;
-        await Expect(await client.PutAsJsonAsync($"/api/owner/assets/{editable.Asset}/allocations/{assignment}", new { allocation = 50 }), HttpStatusCode.OK, "owner updates allocation");
-        await Expect(await client.PutAsJsonAsync($"/api/owner/assets/{editable.Asset}/allocations/{assignment}", new { allocation = 50.001 }), HttpStatusCode.BadRequest, "updated allocation rejects precision loss");
+        var updatedAssignment = await client.PutAsJsonAsync($"/api/owner/assets/{editable.Asset}/allocations/{assignment}", new { relationship = "Spouse" });
+        await Expect(updatedAssignment, HttpStatusCode.OK, "owner updates co-owner relationship");
+        var updatedAssignmentDto = (await updatedAssignment.Content.ReadFromJsonAsync<AssignmentDto>())!;
+        check(updatedAssignmentDto.Relationship == "Spouse" && updatedAssignmentDto.Allocation == 100m, "updated co-owner assignment persists Spouse relationship and 100 allocation");
+        await Expect(await client.PutAsJsonAsync($"/api/owner/assets/{editable.Asset}/allocations/{assignment}", new { relationship = "InvalidRelationship" }), HttpStatusCode.BadRequest, "updated co-owner rejects invalid relationship");
+        await Expect(await client.PutAsJsonAsync($"/api/owner/assets/{editable.Asset}/allocations/{assignment}", new { relationship = "Spouse", role = "Admin" }), HttpStatusCode.BadRequest, "updated co-owner rejects unmapped fields");
         await Expect(await client.PostAsJsonAsync($"/api/owner/assets/{editable.Asset}/allocations/{assignment}/revoke", new { }), HttpStatusCode.OK, "owner revokes allocation without deleting history");
         await Expect(await client.PostAsJsonAsync($"/api/owner/assets/{editable.Asset}/revoke", new { }), HttpStatusCode.NoContent, "owner revokes asset");
         await Expect(await client.PostAsJsonAsync($"/api/owner/vaults/{editable.Vault}/close", new { }), HttpStatusCode.NoContent, "owner closes unprocessed vault");
         var concurrentAllocation = await CreateFixture("Concurrent allocation");
         var initialAllocation = (await client.GetFromJsonAsync<PageDto<AssignmentDto>>($"/api/owner/assets/{concurrentAllocation.Asset}/allocations"))!.Items.Single();
-        await client.PutAsJsonAsync($"/api/owner/assets/{concurrentAllocation.Asset}/allocations/{initialAllocation.AssignmentId}", new { allocation = 40 });
-        await Expect(await client.PostAsJsonAsync($"/api/owner/assets/{concurrentAllocation.Asset}/beneficiaries", new { email = "other@example.test", allocation = 40 }), HttpStatusCode.Created, "second allocation persists below total cap");
+        await Expect(await client.PutAsJsonAsync($"/api/owner/assets/{concurrentAllocation.Asset}/allocations/{initialAllocation.AssignmentId}", new { relationship = "Child" }), HttpStatusCode.OK, "first co-owner relationship updates to Child");
+        await Expect(await client.PostAsJsonAsync($"/api/owner/assets/{concurrentAllocation.Asset}/beneficiaries", new { email = "other@example.test", relationship = "Sibling" }), HttpStatusCode.Created, "second co-owner persists without 100 percent cap");
         var allocationRows = (await client.GetFromJsonAsync<PageDto<AssignmentDto>>($"/api/owner/assets/{concurrentAllocation.Asset}/allocations"))!.Items;
-        await Expect(await client.PutAsJsonAsync($"/api/owner/assets/{concurrentAllocation.Asset}/allocations/{initialAllocation.AssignmentId}", new { allocation = 61 }), HttpStatusCode.Conflict, "allocation update cannot exceed total 100 percent");
+        check(allocationRows.Count == 2 && allocationRows.All(a => a.Allocation == 100m), "multiple co-owners retain 100 allocation each");
+        await Expect(await client.PutAsJsonAsync($"/api/owner/assets/{concurrentAllocation.Asset}/allocations/{initialAllocation.AssignmentId}", new { relationship = "Parent" }), HttpStatusCode.OK, "co-owner relationship updates freely without total cap conflict");
         var competitor = allocationRows.Single(a => a.BeneficiaryId == ids["other"]).AssignmentId;
         var racingOptions = new DbContextOptionsBuilder<DigitalVaultDbContext>().UseSqlite(connection).AddInterceptors(new AllocationRace(dbOptions, ids["owner"], concurrentAllocation.Asset, competitor, app.Services)).Options;
         await using (var db = new DigitalVaultDbContext(racingOptions))
         {
-            try { await Service(db, app.Services).ChangeAllocation(ids["owner"], concurrentAllocation.Asset, initialAllocation.AssignmentId, new(60), default); throw new Exception("Expected allocation update conflict"); }
-            catch (RepositoryConflictException) { check(true, "concurrent allocation updates cannot jointly exceed 100 percent"); }
+            try { await Service(db, app.Services).ChangeAllocation(ids["owner"], concurrentAllocation.Asset, initialAllocation.AssignmentId, new() { Relationship = "Spouse" }, default); throw new Exception("Expected allocation update conflict"); }
+            catch (RepositoryConflictException) { check(true, "concurrent co-owner updates trigger optimistic concurrency conflict"); }
         }
-        await using (var db = new DigitalVaultDbContext(dbOptions)) check((await db.BeneficiaryAssignments.Where(a => a.AssetId == concurrentAllocation.Asset && a.Status == "Active").ToListAsync()).Sum(a => a.Allocation) == 100, "concurrent allocation loser is rolled back");
+        await using (var db = new DigitalVaultDbContext(dbOptions))
+        {
+            var activeRows = await db.BeneficiaryAssignments.Where(a => a.AssetId == concurrentAllocation.Asset && a.Status == "Active").ToListAsync();
+            check(activeRows.Count == 2 && activeRows.All(a => a.Allocation == 100m) && activeRows.Single(a => a.AssignmentId == competitor).Relationship == "Grandchild" && activeRows.Single(a => a.AssignmentId == initialAllocation.AssignmentId).Relationship == "Parent", "concurrent co-owner loser is rolled back");
+        }
 
         async Task<DocumentDto> UploadAsset(int asset)
         {
@@ -637,11 +646,13 @@ internal static class JwtWorkflowTests
         await Expect(await client.GetAsync($"/api/owner/assets/{revokeDocuments.Asset}/documents/{revokeDoc.DocumentId}/content"), HttpStatusCode.NotFound, "revoked document is not downloadable");
         var rejectedFlow = await CreateFixture("Rejected flow", "owner2"); await UploadAsset(rejectedFlow.Asset);
         var existingAllocation = (await client.GetFromJsonAsync<PageDto<AssignmentDto>>($"/api/owner/assets/{rejectedFlow.Asset}/allocations"))!.Items.Single();
-        await Expect(await client.PutAsJsonAsync($"/api/owner/assets/{rejectedFlow.Asset}/allocations/{existingAllocation.AssignmentId}", new { allocation = 50 }), HttpStatusCode.OK, "legal asset fixture splits allocation across beneficiaries");
-        await Expect(await client.PostAsJsonAsync($"/api/owner/assets/{rejectedFlow.Asset}/beneficiaries", new { email = "other@example.test", allocation = 50 }), HttpStatusCode.Created, "legal asset fixture has multiple cases for one asset");
+        await Expect(await client.PutAsJsonAsync($"/api/owner/assets/{rejectedFlow.Asset}/allocations/{existingAllocation.AssignmentId}", new { relationship = "Spouse" }), HttpStatusCode.OK, "legal asset fixture updates primary co-owner relationship");
+        await Expect(await client.PostAsJsonAsync($"/api/owner/assets/{rejectedFlow.Asset}/beneficiaries", new { email = "other@example.test", relationship = "Child" }), HttpStatusCode.Created, "legal asset fixture has multiple co-owner cases for one asset");
         var extraAsset = (await (await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = rejectedFlow.Vault, name = "Second legal asset", type = "BankAccount", description = "Legal list description" })).Content.ReadFromJsonAsync<AssetDto>())!;
-        await client.PostAsJsonAsync($"/api/owner/assets/{extraAsset.AssetId}/beneficiaries", new { email = "recipient@example.test", allocation = 100 });
         await UploadAsset(extraAsset.AssetId);
+        var noBeneficiaryHandover = await client.PostAsJsonAsync($"/api/owner/vaults/{rejectedFlow.Vault}/handovers", new { });
+        check(noBeneficiaryHandover.StatusCode == HttpStatusCode.Conflict && (await noBeneficiaryHandover.Content.ReadAsStringAsync()).Contains("chưa có người thụ hưởng"), "handover requires each asset to have at least one beneficiary");
+        await client.PostAsJsonAsync($"/api/owner/assets/{extraAsset.AssetId}/beneficiaries", new { email = "recipient@example.test", relationship = "Other" });
         var revokedAssetDocument = await UploadAsset(rejectedFlow.Asset);
         await Expect(await client.PostAsync($"/api/owner/assets/{rejectedFlow.Asset}/documents/{revokedAssetDocument.DocumentId}/revoke", null), HttpStatusCode.NoContent, "legal asset fixture keeps revoked document history out of downloadable metadata");
         var unrelatedResponse = await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = rejectedFlow.Vault, name = "Excluded archived asset", type = "Document" });
@@ -901,7 +912,7 @@ internal static class JwtWorkflowTests
         private bool ran;
         public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken ct = default)
         {
-            if (!ran) { ran = true; await using var other = new DigitalVaultDbContext(options); await Service(other, services).ChangeAllocation(owner, asset, assignment, new(60), ct); }
+            if (!ran) { ran = true; await using var other = new DigitalVaultDbContext(options); await Service(other, services).ChangeAllocation(owner, asset, assignment, new() { Relationship = "Grandchild" }, ct); }
             return result;
         }
     }

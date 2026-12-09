@@ -47,6 +47,6 @@ internal static class VietnameseErrorMessageTests
         check((await Rejection()).Contains("chưa có tài sản"), "handover on an empty vault says there is no asset");
         await service.CreateAsset(owner, new CreateAssetInput { VaultId = vault.VaultId, Name = "Sổ tiết kiệm", Type = "Other" }, default);
         var message = await Rejection();
-        check(message.Contains("Sổ tiết kiệm") && message.Contains("thiếu giấy tờ") && message.Contains("0%"), "handover rejection names the asset and what it lacks");
+        check(message.Contains("Sổ tiết kiệm") && message.Contains("thiếu giấy tờ") && message.Contains("chưa có người thụ hưởng"), "handover rejection names the asset and what it lacks");
     }
 }

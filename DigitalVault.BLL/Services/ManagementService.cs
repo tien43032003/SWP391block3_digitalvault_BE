@@ -166,7 +166,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
                     }
                     catch (WorkflowException)
                     {
-                        // Kho chưa đủ điều kiện bàn giao (chưa đủ 100% phân bổ/tài liệu) hoặc đã có đơn bàn giao đang xử lý -> bỏ qua kho này
+                        // Kho chưa đủ điều kiện bàn giao (chưa có người thụ hưởng/tài liệu) hoặc đã có đơn bàn giao đang xử lý -> bỏ qua kho này
                     }
                 }
             }
@@ -287,7 +287,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     private void Audit(int user, string action, string type, int id) => repository.Add(new AuditLog { UserId = user, Action = action, EntityType = type, EntityId = id, Result = "Success", Timestamp = DateTime.UtcNow });
     private void Notify(int user, string type, string title, string message) => repository.Add(new Notification { UserId = user, Type = type, Title = title, Message = message, CreatedAt = DateTime.UtcNow });
     private static HandoverDto Map(HandoverRequest r) => r.ToDto();
-    private static AssignmentDto Map(BeneficiaryAssignment a) => new(a.AssignmentId, a.AssetId, a.BeneficiaryId, a.Beneficiary.FullName, a.Allocation, a.Status);
+    private static AssignmentDto Map(BeneficiaryAssignment a) => new(a.AssignmentId, a.AssetId, a.BeneficiaryId, a.Beneficiary.FullName, a.Allocation, a.Status, a.Relationship);
     private static ReceiptDto Map(BeneficiaryReceipt r) => new(r.ReceiptId, r.HandoverId, r.BeneficiaryId, r.Status, r.ConfirmationNote, r.ConfirmedAt);
     public async Task<VaultDto> UpdateVault(int user, int id, CreateVaultInput input, CancellationToken ct)
     {
@@ -341,14 +341,14 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
             if (recipient is null || recipient.Status != "Active" || recipient.UserId == user ||
                 await HandoverEvidence.IsUserDeceased(b.BeneficiaryId, workflow, store, protection, ct))
                 throw new WorkflowException(409, "Tài khoản người nhận hiện không sử dụng được.");
-            if (decimal.Round(input.Allocation, 2) != input.Allocation) throw new WorkflowException(400, "Tỷ lệ chỉ được tối đa hai chữ số thập phân.");
-            if (a.BeneficiaryAssignments.Where(x => x.Status == "Active" && x.AssignmentId != assignmentId).Sum(x => x.Allocation) + input.Allocation > 100) throw new WorkflowException(409, "Tổng tỷ lệ phân bổ vượt quá 100%.");
-            b.Allocation = input.Allocation;
+            var relationship = RelationshipHelper.NormalizeOrThrow(input.Relationship);
+            b.Relationship = relationship;
+            b.Allocation = 100m;
         }
         else b.Status = "Revoked";
         b.UpdatedAt = DateTime.UtcNow; a.UpdatedAt = RecordVersion.Next(a.UpdatedAt); Touch(a.Vault);
         Audit(user, input is null ? "RevokeAllocation" : "UpdateAllocation", "BeneficiaryAssignment", assignmentId);
-        Notify(b.BeneficiaryId, "Allocation", "Tỷ lệ phân bổ tài sản đã thay đổi", "Chủ sở hữu kho đã cập nhật hoặc thu hồi tỷ lệ phân bổ tài sản số của bạn.");
+        Notify(b.BeneficiaryId, "Allocation", "Thông tin đồng sở hữu tài sản đã thay đổi", "Chủ sở hữu kho đã cập nhật mối quan hệ hoặc thu hồi quyền thừa kế tài sản số của bạn.");
         await repository.Save(ct); return Map(b);
     }
     public async Task<PageDto<ManagedDocumentDto>> Documents(int user, int asset, int page, int size, CancellationToken ct)
@@ -405,8 +405,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         {
             var reasons = new List<string>();
             if (!a.AssetDocuments.Any(d => d.Status == "Active")) reasons.Add("thiếu giấy tờ");
-            var allocated = a.BeneficiaryAssignments.Where(b => b.Status == "Active").Sum(b => b.Allocation);
-            if (allocated != 100) reasons.Add($"mới phân bổ {allocated.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}% / 100%");
+            if (!a.BeneficiaryAssignments.Any(b => b.Status == "Active")) reasons.Add("chưa có người thụ hưởng");
             if (reasons.Count > 0) missing.Add($"\"{a.AssetName}\" {string.Join(", ", reasons)}");
         }
         if (missing.Count > 0) throw new WorkflowException(409, $"Chưa lập được hồ sơ: {string.Join("; ", missing)}.");
@@ -752,7 +751,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         var (title, message) = n.Title switch
         {
             "Beneficiary designated" => ("Bạn đã được chỉ định làm người thụ hưởng", "Một chủ sở hữu kho di sản đã chỉ định bạn làm người thụ hưởng tài sản số. Quyền truy cập sẽ được mở sau khi hồ sơ bàn giao được duyệt pháp lý và xác thực danh tính."),
-            "Allocation changed" => ("Tỷ lệ phân bổ tài sản đã thay đổi", "Chủ sở hữu kho đã cập nhật hoặc thu hồi tỷ lệ phân bổ tài sản số của bạn."),
+            "Allocation changed" => ("Thông tin đồng sở hữu tài sản đã thay đổi", "Chủ sở hữu kho đã cập nhật mối quan hệ hoặc thu hồi quyền thừa kế tài sản số của bạn."),
             "Vault assigned" => ("Kho được giao cho Executor", "Một chủ sở hữu đã phân công bạn làm Người thi hành cho kho di sản. Vui lòng kiểm tra danh sách phân công để xử lý quy trình bàn giao khi cần."),
             "Vault assignment revoked" => ("Phân công Executor đã bị thu hồi", "Phân công Executor của bạn với kho này đã bị thu hồi."),
             "Handover assigned" => ("Có hồ sơ bàn giao mới được giao cho bạn", "Một hồ sơ bàn giao di sản đã được giao cho bạn xử lý."),

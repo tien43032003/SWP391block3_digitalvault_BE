@@ -16,7 +16,11 @@ public sealed class UpdateAssetInput
     [StringLength(4000)] public string? Description { get; init; }
 }
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record AllocationInput([Range(typeof(decimal), "0.01", "100")] decimal Allocation);
+public sealed class AllocationInput
+{
+    public string? Relationship { get; init; }
+    public decimal? Allocation { get; init; }
+}
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ExecutorInput([Range(1, int.MaxValue)] int ExecutorId);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -25,7 +29,7 @@ public sealed record ReviewInput([Required, StringLength(2000, MinimumLength = 1
 public sealed record DeclineHandoverInput([Required, StringLength(2000, MinimumLength = 1)] string Reason);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ReceiptInput([StringLength(2000)] string? Note);
-public sealed record AssignmentDto(int AssignmentId, int AssetId, int BeneficiaryId, string FullName, decimal Allocation, string Status);
+public sealed record AssignmentDto(int AssignmentId, int AssetId, int BeneficiaryId, string FullName, decimal Allocation, string Status, string Relationship = "Other");
 public sealed record ManagedDocumentDto(int DocumentId, string FileName, string FileType, bool IsEncrypted, string Status, bool? SignatureValid = null);
 public sealed record ReviewDto(int VerificationId, int RequestId, int VerifierId, string Status, string? Comment, DateTime SubmittedAt, DateTime? ReviewedAt);
 public sealed record ReceiptDto(int ReceiptId, int HandoverId, int BeneficiaryId, string Status, string? Note, DateTime ConfirmedAt);

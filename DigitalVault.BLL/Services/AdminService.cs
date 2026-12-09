@@ -641,7 +641,7 @@ public sealed class AdminService(IVaultRepository repository)
 
         // Người thụ hưởng & Người thi hành
         ["AssignBeneficiary"] = "Chỉ định người thụ hưởng",
-        ["UpdateAllocation"] = "Cập nhật tỷ lệ phân bổ",
+        ["UpdateAllocation"] = "Cập nhật thông tin đồng sở hữu",
         ["RevokeAllocation"] = "Thu hồi phân bổ thụ hưởng",
         ["AcceptBeneficiaryAssignment"] = "Chấp nhận quyền thụ hưởng",
         ["RejectBeneficiaryAssignment"] = "Từ chối quyền thụ hưởng",
