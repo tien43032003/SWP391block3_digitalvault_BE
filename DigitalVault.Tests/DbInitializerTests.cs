@@ -28,12 +28,13 @@ internal static class DbInitializerTests
 
         const string bootstrapPassword = "TestAdminPass123!";
         await DbInitializer.SeedAsync(db, bootstrapPassword);
+        check(await db.AssetTypes.CountAsync() == 7, "initial seed creates the 7 default asset types");
         var admin = await db.Users.Include(u => u.Authentications).SingleAsync(u => u.Email == "admin@DigitalVault.com");
         check(IdentityService.VerifyPassword(bootstrapPassword, admin.Authentications.Single().PasswordHash),
             "initial admin password is stored as a compatible salted hash");
 
         await DbInitializer.SeedAsync(db, null);
-        check(await db.Users.CountAsync(u => u.Email == "admin@DigitalVault.com") == 1,
-            "existing admin does not require bootstrap password on later startups");
+        check(await db.Users.CountAsync(u => u.Email == "admin@DigitalVault.com") == 1 && await db.AssetTypes.CountAsync() == 7,
+            "existing admin and default asset types are idempotent on later startups");
     }
 }

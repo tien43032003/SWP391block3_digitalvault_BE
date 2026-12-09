@@ -8,6 +8,7 @@ public partial class DigitalVaultDbContext
     {
         // Thêm bảng STORED_DOCUMENTS trước để quy ước PostgreSQL áp dụng luôn cho cột CreatedAt của nó
         ConfigureStoredDocuments(modelBuilder);
+        ConfigureAssetTypes(modelBuilder);
         modelBuilder.Entity<BeneficiaryAssignment>()
             .Property(x => x.Relationship)
             .HasMaxLength(20)

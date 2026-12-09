@@ -166,6 +166,7 @@ await BeneficiaryAssignmentTests.Run(Check);
 await GoogleLoginTests.Run(Check);
 await LoginSecurityTests.Run(Check);
 await AdminFlowTests.Run(Check);
+await AssetTypeTests.Run(Check);
 await DbInitializerTests.Run(Check);
 await SubscriptionLifecycleTests.Run(Check);
 try { await JwtWorkflowTests.Run(Check); }
@@ -215,7 +216,17 @@ sealed class FakeRepository : IVaultRepository
     public List<User> RegisteredUsers { get; } = new();
     public List<Role> CreatedRoles { get; } = new();
     public HandoverRequest Handover { get; } = new() { RequestId = 20, ExecutorId = 6, Status = "Draft", Vault = new VaultEntity { OwnerId = 1, ExecutorAssignments = new List<ExecutorAssignment> { new() { ExecutorId = 6, Status = "Active" } } } };
-    private readonly DigitalAsset asset = new() { AssetId = 10, AssetName = "Account", AssetType = "Account", Status = "Active", Vault = new VaultEntity { OwnerId = 1, Status = "Active" } };
+    private readonly DigitalAsset asset = new() { AssetId = 10, AssetName = "Account", AssetType = "SafeCode", Status = "Active", Vault = new VaultEntity { OwnerId = 1, Status = "Active" } };
+    private readonly List<AssetType> assetTypes = new()
+    {
+        new() { TypeId = 1, Code = "SafeCode", Name = "Mật khẩu két sắt", IsActive = true, SortOrder = 1 },
+        new() { TypeId = 2, Code = "DigitalKey", Name = "Khóa số", IsActive = true, SortOrder = 2 },
+        new() { TypeId = 3, Code = "SocialAccount", Name = "Tài khoản mạng xã hội", IsActive = true, SortOrder = 3 },
+        new() { TypeId = 4, Code = "Photo", Name = "Hình ảnh", IsActive = true, SortOrder = 4 },
+        new() { TypeId = 5, Code = "Diary", Name = "Nhật ký", IsActive = true, SortOrder = 5 },
+        new() { TypeId = 6, Code = "Will", Name = "Di chúc", IsActive = true, SortOrder = 6 },
+        new() { TypeId = 7, Code = "Memento", Name = "Kỷ vật tinh thần", IsActive = true, SortOrder = 7 },
+    };
 
     public Task<User?> User(int id, CancellationToken ct)
     {
@@ -254,6 +265,16 @@ sealed class FakeRepository : IVaultRepository
     public Task<List<HandoverRequest>> Requests(int executor, CancellationToken ct) => Task.FromResult(new List<HandoverRequest> { Handover });
     public Task<HandoverRequest?> Request(int id, CancellationToken ct) => Task.FromResult<HandoverRequest?>(id == 20 ? Handover : null);
     public Task<List<HandoverCase>> Inherited(int beneficiary, CancellationToken ct) => Task.FromResult(new List<HandoverCase>());
+    public Task<List<AssetType>> ActiveAssetTypes(CancellationToken ct) => Task.FromResult(assetTypes.Where(x => x.IsActive).OrderBy(x => x.SortOrder).ThenBy(x => x.TypeId).ToList());
+    public Task<List<AssetType>> AllAssetTypes(CancellationToken ct) => Task.FromResult(assetTypes.OrderBy(x => x.SortOrder).ThenBy(x => x.TypeId).ToList());
+    public Task<AssetType?> AssetTypeById(int id, CancellationToken ct) => Task.FromResult(assetTypes.SingleOrDefault(x => x.TypeId == id));
+    public Task<AssetType?> AssetTypeByCode(string code, CancellationToken ct) => Task.FromResult(assetTypes.FirstOrDefault(x => string.Equals(x.Code, code, StringComparison.OrdinalIgnoreCase)));
+    public Task<bool> IsActiveAssetTypeCode(string code, CancellationToken ct) => Task.FromResult(assetTypes.Any(x => x.IsActive && string.Equals(x.Code, code, StringComparison.OrdinalIgnoreCase)));
+    public void AddAssetType(AssetType assetType)
+    {
+        if (assetType.TypeId == 0) assetType.TypeId = assetTypes.Count + 1;
+        assetTypes.Add(assetType);
+    }
     public void Add<T>(T entity) where T : class => Added.Add(entity);
     public Task Save(CancellationToken ct)
     {

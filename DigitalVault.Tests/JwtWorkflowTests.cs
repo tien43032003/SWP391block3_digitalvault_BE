@@ -69,6 +69,7 @@ internal static class JwtWorkflowTests
         await using (var db = new DigitalVaultDbContext(dbOptions))
         {
             await db.Database.EnsureCreatedAsync();
+            await DbInitializer.SeedDefaultsAsync(db);
             var roles = new[] { "Owner", "Beneficiary", "Executor", "Staff", "LegalVerifier", "Admin" }.ToDictionary(x => x, x => new Role { RoleName = x });
             var hash = IdentityService.HashPassword("Registration123!");
             foreach (var (name, role) in new[] { ("owner", "Owner"), ("owner2", "Owner"), ("other", "Owner"), ("recipient", "Beneficiary"), ("executor", "Executor"), ("staff", "Staff"), ("staff2", "Staff"), ("legal", "LegalVerifier"), ("legal2", "LegalVerifier") })
@@ -260,13 +261,13 @@ internal static class JwtWorkflowTests
         async Task<(int Vault, int Asset)> CreateFixture(string name, string actor = "owner")
         {
             As(actor); var vResponse = await client.PostAsJsonAsync("/api/owner/vaults", new { name }); var v = (await vResponse.Content.ReadFromJsonAsync<VaultDto>())!;
-            var aResponse = await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = v.VaultId, name = name + " asset", type = "Document" }); var a = (await aResponse.Content.ReadFromJsonAsync<AssetDto>())!;
+            var aResponse = await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = v.VaultId, name = name + " asset", type = "Will" }); var a = (await aResponse.Content.ReadFromJsonAsync<AssetDto>())!;
             await Expect(await client.PostAsJsonAsync($"/api/owner/assets/{a.AssetId}/beneficiaries", new { email = "recipient@example.test", allocation = 100 }), HttpStatusCode.Created, "fixture beneficiary is persisted");
             return (v.VaultId, a.AssetId);
         }
         var scopedVaultA = await CreateFixture("Scoped vault A");
         var scopedVaultB = await CreateFixture("Scoped vault B");
-        var secondScopedAsset = (await (await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = scopedVaultA.Vault, name = "Another asset in A", type = "Document" })).Content.ReadFromJsonAsync<AssetDto>())!;
+        var secondScopedAsset = (await (await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = scopedVaultA.Vault, name = "Another asset in A", type = "Will" })).Content.ReadFromJsonAsync<AssetDto>())!;
         var foreignVault = await CreateFixture("Foreign Owner vault", "other");
         As("owner");
         var filteredAssets = (await client.GetFromJsonAsync<PageDto<AssetDto>>($"/api/owner/assets?vaultId={scopedVaultA.Vault}"))!;
@@ -311,7 +312,7 @@ internal static class JwtWorkflowTests
         await using (var db = new DigitalVaultDbContext(dbOptions)) { (await db.DigitalVaults.SingleAsync(v => v.VaultId == editable.Vault)).UpdatedAt = futureVersion; await db.SaveChangesAsync(); }
         await client.PutAsJsonAsync($"/api/owner/vaults/{editable.Vault}", new { name = "Monotonic version" });
         await using (var db = new DigitalVaultDbContext(dbOptions)) check((await db.DigitalVaults.SingleAsync(v => v.VaultId == editable.Vault)).UpdatedAt > futureVersion, "concurrency timestamp advances even if clock has not advanced past stored version");
-        await Expect(await client.PutAsJsonAsync($"/api/owner/assets/{editable.Asset}", new { name = "Updated asset", type = "Document" }), HttpStatusCode.OK, "owner updates asset");
+        await Expect(await client.PutAsJsonAsync($"/api/owner/assets/{editable.Asset}", new { name = "Updated asset", type = "Will" }), HttpStatusCode.OK, "owner updates asset");
         As("other"); await Expect(await client.PutAsJsonAsync($"/api/owner/vaults/{editable.Vault}", new { name = "Other" }), HttpStatusCode.NotFound, "another owner cannot update vault");
         As("owner"); var allocations = (await client.GetFromJsonAsync<PageDto<AssignmentDto>>($"/api/owner/assets/{editable.Asset}/allocations"))!.Items; var assignment = allocations.Single().AssignmentId;
         var updatedAssignment = await client.PutAsJsonAsync($"/api/owner/assets/{editable.Asset}/allocations/{assignment}", new { relationship = "Spouse" });
@@ -493,7 +494,7 @@ internal static class JwtWorkflowTests
         As("legal");
         int deathDocument;
         var legalAssetPage = (await client.GetFromJsonAsync<PageDto<LegalAssetDto>>($"/api/legal/handovers/{request.RequestId}/assets"))!;
-        check(legalAssetPage.Page == 1 && legalAssetPage.PageSize == 20 && legalAssetPage.Items.Single().AssetId == handover.Asset && legalAssetPage.Items[0].Name == "Handover asset" && legalAssetPage.Items[0].Type == "Document" && legalAssetPage.Items[0].Status == "Active", "assigned LegalVerifier can list scoped asset details with pagination");
+        check(legalAssetPage.Page == 1 && legalAssetPage.PageSize == 20 && legalAssetPage.Items.Single().AssetId == handover.Asset && legalAssetPage.Items[0].Name == "Handover asset" && legalAssetPage.Items[0].Type == "Will" && legalAssetPage.Items[0].Status == "Active", "assigned LegalVerifier can list scoped asset details with pagination");
         check(legalAssetPage.Items.Single().Documents.Any(d => d.DocumentId == doc.DocumentId && d.Status == "Active" && d.IsEncrypted), "legal asset list includes usable asset-document metadata");
         var legalAssetJson = await client.GetStringAsync($"/api/legal/handovers/{request.RequestId}/assets");
         check(!legalAssetJson.Contains("storagePath", StringComparison.OrdinalIgnoreCase) && !legalAssetJson.Contains("encryptionKey", StringComparison.OrdinalIgnoreCase) && !legalAssetJson.Contains("password", StringComparison.OrdinalIgnoreCase), "legal asset DTO does not expose storage or security fields");
@@ -579,7 +580,7 @@ internal static class JwtWorkflowTests
 
         As("owner");
         await Expect(await client.PostAsJsonAsync("/api/owner/vaults", new { name = "Blocked vault" }), HttpStatusCode.Conflict, "deceased owner with completed death-certificate handover cannot create vault");
-        await Expect(await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = handover.Vault, name = "Blocked asset", type = "Document" }), HttpStatusCode.Conflict, "deceased owner cannot create asset");
+        await Expect(await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = handover.Vault, name = "Blocked asset", type = "Will" }), HttpStatusCode.Conflict, "deceased owner cannot create asset");
         await Expect(await client.PostAsync("/api/owner/life-confirmation", null), HttpStatusCode.Conflict, "deceased owner cannot confirm alive");
         await Expect(await client.PutAsJsonAsync("/api/owner/profile", new { fullName = "Blocked Name" }), HttpStatusCode.Conflict, "deceased owner cannot update profile");
         await Expect(await client.PutAsJsonAsync("/api/owner/security/two-factor", new { enabled = false }), HttpStatusCode.Conflict, "deceased owner cannot toggle two-factor");
@@ -648,14 +649,14 @@ internal static class JwtWorkflowTests
         var existingAllocation = (await client.GetFromJsonAsync<PageDto<AssignmentDto>>($"/api/owner/assets/{rejectedFlow.Asset}/allocations"))!.Items.Single();
         await Expect(await client.PutAsJsonAsync($"/api/owner/assets/{rejectedFlow.Asset}/allocations/{existingAllocation.AssignmentId}", new { relationship = "Spouse" }), HttpStatusCode.OK, "legal asset fixture updates primary co-owner relationship");
         await Expect(await client.PostAsJsonAsync($"/api/owner/assets/{rejectedFlow.Asset}/beneficiaries", new { email = "other@example.test", relationship = "Child" }), HttpStatusCode.Created, "legal asset fixture has multiple co-owner cases for one asset");
-        var extraAsset = (await (await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = rejectedFlow.Vault, name = "Second legal asset", type = "BankAccount", description = "Legal list description" })).Content.ReadFromJsonAsync<AssetDto>())!;
+        var extraAsset = (await (await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = rejectedFlow.Vault, name = "Second legal asset", type = "SafeCode", description = "Legal list description" })).Content.ReadFromJsonAsync<AssetDto>())!;
         await UploadAsset(extraAsset.AssetId);
         var noBeneficiaryHandover = await client.PostAsJsonAsync($"/api/owner/vaults/{rejectedFlow.Vault}/handovers", new { });
         check(noBeneficiaryHandover.StatusCode == HttpStatusCode.Conflict && (await noBeneficiaryHandover.Content.ReadAsStringAsync()).Contains("chưa có người thụ hưởng"), "handover requires each asset to have at least one beneficiary");
         await client.PostAsJsonAsync($"/api/owner/assets/{extraAsset.AssetId}/beneficiaries", new { email = "recipient@example.test", relationship = "Other" });
         var revokedAssetDocument = await UploadAsset(rejectedFlow.Asset);
         await Expect(await client.PostAsync($"/api/owner/assets/{rejectedFlow.Asset}/documents/{revokedAssetDocument.DocumentId}/revoke", null), HttpStatusCode.NoContent, "legal asset fixture keeps revoked document history out of downloadable metadata");
-        var unrelatedResponse = await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = rejectedFlow.Vault, name = "Excluded archived asset", type = "Document" });
+        var unrelatedResponse = await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = rejectedFlow.Vault, name = "Excluded archived asset", type = "Memento" });
         var unrelated = (await unrelatedResponse.Content.ReadFromJsonAsync<AssetDto>())!;
         await client.PostAsJsonAsync($"/api/owner/assets/{unrelated.AssetId}/beneficiaries", new { email = "recipient@example.test", allocation = 100 });
         var unrelatedDocument = await UploadAsset(unrelated.AssetId);
@@ -685,7 +686,7 @@ internal static class JwtWorkflowTests
         await Expect(await client.GetAsync($"/api/legal/handovers/{rejectedRequest.RequestId}/asset-documents/{unrelatedDocument.DocumentId}/content"), HttpStatusCode.NotFound, "LegalVerifier cannot read unrelated archived asset in same vault");
         var scopedAssets = (await client.GetFromJsonAsync<PageDto<LegalAssetDto>>($"/api/legal/handovers/{rejectedRequest.RequestId}/assets"))!;
         check(scopedAssets.Items.Count == 2 && scopedAssets.Items.Select(a => a.AssetId).Distinct().Count() == 2 && scopedAssets.Items.All(a => a.AssetId != unrelated.AssetId), "legal asset list deduplicates multi-beneficiary cases and excludes unrelated assets in the same vault");
-        check(scopedAssets.Items.Single(a => a.AssetId == extraAsset.AssetId).Description == "Legal list description" && scopedAssets.Items.Single(a => a.AssetId == extraAsset.AssetId).Type == "BankAccount", "legal asset list preserves type and description");
+        check(scopedAssets.Items.Single(a => a.AssetId == extraAsset.AssetId).Description == "Legal list description" && scopedAssets.Items.Single(a => a.AssetId == extraAsset.AssetId).Type == "SafeCode", "legal asset list preserves type and description");
         check(scopedAssets.Items.SelectMany(a => a.Documents).All(d => d.DocumentId != revokedAssetDocument.DocumentId), "legal asset list excludes revoked documents consistently with download permissions");
         await Expect(await client.GetAsync($"/api/legal/handovers/{rejectedRequest.RequestId}/asset-documents/{revokedAssetDocument.DocumentId}/content"), HttpStatusCode.NotFound, "LegalVerifier cannot download revoked asset document");
         var assetPage1 = (await client.GetFromJsonAsync<PageDto<LegalAssetDto>>($"/api/legal/handovers/{rejectedRequest.RequestId}/assets?page=1&pageSize=1"))!;

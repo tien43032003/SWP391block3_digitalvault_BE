@@ -187,3 +187,32 @@ public sealed record TestIntegrationResultDto(
     string Message,
     DateTime TestedAt
 );
+
+public sealed record AssetTypeOptionDto(string Code, string Name);
+
+public sealed record AdminAssetTypeDto(int TypeId, string Code, string Name, bool IsActive, int SortOrder);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class CreateAssetTypeInput
+{
+    [Required, StringLength(50), RegularExpression(@"^[A-Za-z0-9_-]+$")]
+    public string Code { get; init; } = null!;
+
+    [Required, StringLength(100)]
+    public string Name { get; init; } = null!;
+
+    public int SortOrder { get; init; } = 0;
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class UpdateAssetTypeInput
+{
+    [Required, StringLength(100)]
+    public string Name { get; init; } = null!;
+
+    public bool? IsActive { get; init; }
+
+    public int? SortOrder { get; init; }
+
+    public string? Code { get; init; }
+}

@@ -568,6 +568,97 @@ public sealed class AdminService(IVaultRepository repository)
         await repository.Save(ct);
     }
 
+    public async Task<IReadOnlyList<AdminAssetTypeDto>> GetAdminAssetTypesAsync(int adminUserId, CancellationToken ct)
+    {
+        await RequireAdmin(adminUserId, ct);
+        var types = await repository.AllAssetTypes(ct);
+        return types.Select(t => new AdminAssetTypeDto(t.TypeId, t.Code, t.Name, t.IsActive, t.SortOrder)).ToList();
+    }
+
+    public async Task<AdminAssetTypeDto> CreateAssetTypeAsync(int adminUserId, CreateAssetTypeInput input, CancellationToken ct)
+    {
+        await RequireAdmin(adminUserId, ct);
+        if (!Validator.TryValidateObject(input, new ValidationContext(input), new List<ValidationResult>(), true) ||
+            string.IsNullOrWhiteSpace(input.Code) ||
+            string.IsNullOrWhiteSpace(input.Name))
+            throw new WorkflowException(400, "Thông tin loại tài sản không hợp lệ.");
+
+        var code = input.Code.Trim();
+        var name = input.Name.Trim();
+
+        if (await repository.AssetTypeByCode(code, ct) is not null)
+            throw new WorkflowException(409, "Mã loại tài sản đã tồn tại.");
+
+        var now = DateTime.UtcNow;
+        var entity = new AssetType
+        {
+            Code = code,
+            Name = name,
+            IsActive = true,
+            SortOrder = input.SortOrder,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+
+        repository.AddAssetType(entity);
+        try
+        {
+            await repository.Save(ct);
+        }
+        catch (RepositoryDuplicateException)
+        {
+            throw new WorkflowException(409, "Mã loại tài sản đã tồn tại.");
+        }
+
+        repository.Add(new AuditLog
+        {
+            UserId = adminUserId,
+            Action = "CreateAssetType",
+            EntityType = "AssetType",
+            EntityId = entity.TypeId,
+            Result = "Success",
+            Timestamp = now
+        });
+        await repository.Save(ct);
+
+        return new AdminAssetTypeDto(entity.TypeId, entity.Code, entity.Name, entity.IsActive, entity.SortOrder);
+    }
+
+    public async Task<AdminAssetTypeDto> UpdateAssetTypeAsync(int adminUserId, int typeId, UpdateAssetTypeInput input, CancellationToken ct)
+    {
+        await RequireAdmin(adminUserId, ct);
+        if (typeId <= 0)
+            throw new WorkflowException(400, "Mã định danh loại tài sản phải là số dương.");
+        if (!Validator.TryValidateObject(input, new ValidationContext(input), new List<ValidationResult>(), true) ||
+            string.IsNullOrWhiteSpace(input.Name))
+            throw new WorkflowException(400, "Tên loại tài sản không hợp lệ.");
+
+        var entity = await repository.AssetTypeById(typeId, ct)
+            ?? throw new WorkflowException(404, "Không tìm thấy loại tài sản.");
+
+        if (input.Code is not null && !string.Equals(input.Code.Trim(), entity.Code, StringComparison.Ordinal))
+            throw new WorkflowException(400, "Không thể thay đổi mã loại tài sản.");
+
+        var now = DateTime.UtcNow;
+        entity.Name = input.Name.Trim();
+        if (input.IsActive.HasValue) entity.IsActive = input.IsActive.Value;
+        if (input.SortOrder.HasValue) entity.SortOrder = input.SortOrder.Value;
+        entity.UpdatedAt = now;
+
+        repository.Add(new AuditLog
+        {
+            UserId = adminUserId,
+            Action = "UpdateAssetType",
+            EntityType = "AssetType",
+            EntityId = typeId,
+            Result = "Success",
+            Timestamp = now
+        });
+        await repository.Save(ct);
+
+        return new AdminAssetTypeDto(entity.TypeId, entity.Code, entity.Name, entity.IsActive, entity.SortOrder);
+    }
+
 
     // 1. Lấy danh sách Audit Logs cho Step 2 (Giám sát & Cảnh báo)
     public async Task<PageDto<AuditLogDto>> GetAuditLogsAsync(int adminUserId, int page, int pageSize, string? action, CancellationToken ct)
@@ -636,6 +727,8 @@ public sealed class AdminService(IVaultRepository repository)
         ["CreateAsset"] = "Tạo tài sản số",
         ["UpdateAsset"] = "Cập nhật tài sản số",
         ["RevokeAsset"] = "Thu hồi tài sản số",
+        ["CreateAssetType"] = "Tạo loại tài sản",
+        ["UpdateAssetType"] = "Cập nhật loại tài sản",
         ["UploadAssetDocument"] = "Tải lên giấy tờ",
         ["RevokeDocument"] = "Thu hồi giấy tờ tài sản",
 
@@ -698,6 +791,7 @@ public sealed class AdminService(IVaultRepository repository)
         "User" => "Tài khoản",
         "DigitalVault" => "Kho",
         "DigitalAsset" => "Tài sản",
+        "AssetType" => "Loại tài sản",
         "AssetDocument" => "Giấy tờ tài sản",
         "BeneficiaryAssignment" => "Phân bổ thụ hưởng",
         "HandoverRequest" => "Đơn bàn giao",

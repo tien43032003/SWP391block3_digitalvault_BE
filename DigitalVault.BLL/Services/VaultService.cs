@@ -94,6 +94,12 @@ public sealed class VaultService(
         return Map(vault);
     }
 
+    public async Task<IReadOnlyList<AssetTypeOptionDto>> ActiveAssetTypes(CancellationToken ct)
+    {
+        var types = await repository.ActiveAssetTypes(ct);
+        return types.Select(t => new AssetTypeOptionDto(t.Code, t.Name)).ToArray();
+    }
+
     public async Task<AssetDto> CreateAsset(int user, CreateAssetInput input, CancellationToken ct)
     {
         ValidateInput(input);
@@ -101,9 +107,13 @@ public sealed class VaultService(
         var vault = await OwnedVault(user, input.VaultId, ct);
         await HandoverEvidence.EnsureOwnerNotDeceased(user, workflow, store, protection, ct);
         if (vault.Status != "Active") throw new WorkflowException(409, "Kho không còn hoạt động.");
-        Editable(vault); vault.UpdatedAt = RecordVersion.Next(vault.UpdatedAt);
+        Editable(vault);
+        var assetType = await repository.AssetTypeByCode(input.Type.Trim(), ct);
+        if (assetType is null || !assetType.IsActive)
+            throw new WorkflowException(400, "Loại tài sản không hợp lệ hoặc đã ngừng hoạt động.");
+        vault.UpdatedAt = RecordVersion.Next(vault.UpdatedAt);
         var now = DateTime.UtcNow;
-        var asset = new DigitalAsset { VaultId = vault.VaultId, AssetName = input.Name.Trim(), AssetType = input.Type.Trim(), Description = input.Description?.Trim(), Status = "Active", CreatedAt = now, UpdatedAt = now };
+        var asset = new DigitalAsset { VaultId = vault.VaultId, AssetName = input.Name.Trim(), AssetType = assetType.Code, Description = input.Description?.Trim(), Status = "Active", CreatedAt = now, UpdatedAt = now };
         asset.EncryptionKeys.Add(new EncryptionKey
         {
             EncryptedKey = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)),

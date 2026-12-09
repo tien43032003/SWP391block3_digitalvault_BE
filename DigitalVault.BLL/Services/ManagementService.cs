@@ -309,7 +309,10 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         Validate(input); var a = await Asset(user, id, ct);
         await HandoverEvidence.EnsureOwnerNotDeceased(user, workflow, store, protection, ct);
         Active(a);
-        a.AssetName = input.Name.Trim(); a.AssetType = input.Type.Trim(); a.Description = input.Description?.Trim(); a.UpdatedAt = RecordVersion.Next(a.UpdatedAt); Touch(a.Vault);
+        var assetType = await repository.AssetTypeByCode(input.Type.Trim(), ct);
+        if (assetType is null || !assetType.IsActive)
+            throw new WorkflowException(400, "Loại tài sản không hợp lệ hoặc đã ngừng hoạt động.");
+        a.AssetName = input.Name.Trim(); a.AssetType = assetType.Code; a.Description = input.Description?.Trim(); a.UpdatedAt = RecordVersion.Next(a.UpdatedAt); Touch(a.Vault);
         Audit(user, "UpdateAsset", "DigitalAsset", id); await repository.Save(ct);
         return new(id, a.AssetName, a.AssetType, a.Description, a.Status, a.AssetDocuments.Where(d => d.Status != "Revoked").Select(d => new DocumentDto(d.DocumentId, d.FileName, d.FileType, d.IsEncrypted)).ToArray());
     }

@@ -64,7 +64,7 @@ internal static class RequireSignatureTests
         }
 
         var vault = await Vaults(s => s.CreateVault(owner, new CreateVaultInput { Name = "Kho" }, default));
-        var asset = await Vaults(s => s.CreateAsset(owner, new CreateAssetInput { VaultId = vault.VaultId, Name = "Nhà", Type = "Other" }, default));
+        var asset = await Vaults(s => s.CreateAsset(owner, new CreateAssetInput { VaultId = vault.VaultId, Name = "Nhà", Type = "SafeCode" }, default));
         await Vaults(s => s.AssignBeneficiary(owner, asset.AssetId, new AssignBeneficiaryInput { Email = "heir@example.test", Allocation = 100 }, default));
 
         try

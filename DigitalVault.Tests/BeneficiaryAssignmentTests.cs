@@ -27,6 +27,7 @@ internal static class BeneficiaryAssignmentTests
     {
         await using var db = new DigitalVaultDbContext(options);
         await db.Database.EnsureCreatedAsync();
+        await DbInitializer.SeedDefaultsAsync(db);
         var identity = new IdentityService(new VaultRepository(db));
         var owner = 0;
         foreach (var email in new[] { "owner@example.test", "bob@example.test", "carol@example.test" })
@@ -35,7 +36,7 @@ internal static class BeneficiaryAssignmentTests
             if (owner == 0) owner = result.UserId;
         }
         var vault = await Service(db).CreateVault(owner, new CreateVaultInput { Name = "Fixture" }, default);
-        var asset = await Service(db).CreateAsset(owner, new CreateAssetInput { VaultId = vault.VaultId, Name = "Fixture", Type = "Other" }, default);
+        var asset = await Service(db).CreateAsset(owner, new CreateAssetInput { VaultId = vault.VaultId, Name = "Fixture", Type = "SafeCode" }, default);
         return (owner, asset.AssetId);
     }
 

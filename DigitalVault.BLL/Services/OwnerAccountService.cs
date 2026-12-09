@@ -31,6 +31,8 @@ public sealed class OwnerAccountService(
         ["UpdateAsset"] = "Chỉnh sửa tài sản",
         ["DeleteAsset"] = "Xóa tài sản",
         ["RevokeAsset"] = "Thu hồi tài sản",
+        ["CreateAssetType"] = "Tạo loại tài sản",
+        ["UpdateAssetType"] = "Cập nhật loại tài sản",
         ["AssignBeneficiary"] = "Chỉ định người thụ hưởng",
         ["UpdateAllocation"] = "Cập nhật thông tin đồng sở hữu",
         ["RemoveBeneficiary"] = "Xóa người thụ hưởng",

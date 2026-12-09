@@ -34,6 +34,7 @@ internal static class VietnameseErrorMessageTests
         var options = new DbContextOptionsBuilder<DigitalVaultDbContext>().UseSqlite(connection).Options;
         await using var db = new DigitalVaultDbContext(options);
         await db.Database.EnsureCreatedAsync();
+        await DbInitializer.SeedDefaultsAsync(db);
         var owner = (await new IdentityService(new VaultRepository(db)).Register(new RegisterInput { FullName = "Owner", Email = "owner@example.test", Password = "Registration123!", ConfirmPassword = "Registration123!" }, default)).UserId;
         var service = new VaultService(new VaultRepository(db), new FakeStore(), new DocumentProtection(new SecurityOptions()), new FakeSender(), new ConfigurationBuilder().Build(), new WorkflowRepository(db));
         var vault = await service.CreateVault(owner, new CreateVaultInput { Name = "Kho" }, default);
@@ -45,7 +46,7 @@ internal static class VietnameseErrorMessageTests
         }
 
         check((await Rejection()).Contains("chưa có tài sản"), "handover on an empty vault says there is no asset");
-        await service.CreateAsset(owner, new CreateAssetInput { VaultId = vault.VaultId, Name = "Sổ tiết kiệm", Type = "Other" }, default);
+        await service.CreateAsset(owner, new CreateAssetInput { VaultId = vault.VaultId, Name = "Sổ tiết kiệm", Type = "SafeCode" }, default);
         var message = await Rejection();
         check(message.Contains("Sổ tiết kiệm") && message.Contains("thiếu giấy tờ") && message.Contains("chưa có người thụ hưởng"), "handover rejection names the asset and what it lacks");
     }

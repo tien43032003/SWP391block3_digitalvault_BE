@@ -60,7 +60,11 @@ internal static class MainFlowTests
         app.UseRateLimiter();
         app.MapControllers();
         await using (var scope = app.Services.CreateAsyncScope())
-            await scope.ServiceProvider.GetRequiredService<DigitalVaultDbContext>().Database.EnsureCreatedAsync();
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DigitalVaultDbContext>();
+            await db.Database.EnsureCreatedAsync();
+            await DbInitializer.SeedDefaultsAsync(db);
+        }
         await app.StartAsync();
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
         using var handler = new HttpClientHandler { CookieContainer = new CookieContainer() };
@@ -79,13 +83,13 @@ internal static class MainFlowTests
         check(vaultResponse.StatusCode == HttpStatusCode.Created && vault.VaultId > 0 && vault.Name == "My Vault" && vault.Status == "Active" && vaultResponse.Headers.Location is not null, "HTTP main flow creates a vault with a usable Location");
         check((await client.GetAsync(vaultResponse.Headers.Location)).StatusCode == HttpStatusCode.OK, "created vault Location resolves to owner detail");
         check((await client.GetFromJsonAsync<PageDto<VaultDto>>("/api/owner/vaults"))!.Items.Single().VaultId == vault.VaultId, "HTTP owner can list created vault");
-        var assetResponse = await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = vault.VaultId, name = " Savings Account ", type = "BankAccount", description = "Asset description" });
+        var assetResponse = await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = vault.VaultId, name = " Savings Account ", type = "SafeCode", description = "Asset description" });
         var asset = (await assetResponse.Content.ReadFromJsonAsync<AssetDto>())!;
         check(assetResponse.StatusCode == HttpStatusCode.Created && asset.AssetId > 0 && asset.Name == "Savings Account" && asset.Status == "Active" && asset.Documents.Count == 0 && assetResponse.Headers.Location is not null, "HTTP main flow creates asset inside owned vault");
         check((await client.GetFromJsonAsync<AssetDto>(assetResponse.Headers.Location))!.AssetId == asset.AssetId, "created asset Location resolves to asset detail");
         check((await client.GetFromJsonAsync<PageDto<AssetDto>>("/api/owner/assets"))!.Items.Single().AssetId == asset.AssetId, "HTTP main flow lists persisted asset");
         check((await client.PostAsJsonAsync("/api/beneficiary/otp/request", new { })).StatusCode == HttpStatusCode.Forbidden, "publicly registered owner does not silently gain beneficiary role");
-        check((await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = vault.VaultId, name = " ", type = "BankAccount" })).StatusCode == HttpStatusCode.BadRequest, "HTTP asset creation validates required name");
+        check((await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = vault.VaultId, name = " ", type = "SafeCode" })).StatusCode == HttpStatusCode.BadRequest, "HTTP asset creation validates required name");
         check((await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = vault.VaultId, name = "Example", type = new string('X', 51) })).StatusCode == HttpStatusCode.BadRequest, "HTTP asset type respects scaffolded length");
         check((await client.PostAsJsonAsync("/api/owner/vaults", new { name = "Spoof", ownerId = 999 })).StatusCode == HttpStatusCode.BadRequest, "HTTP caller cannot supply another ownerId");
         using var otherHandler = new HttpClientHandler { CookieContainer = new CookieContainer() };
@@ -93,7 +97,7 @@ internal static class MainFlowTests
         other.DefaultRequestHeaders.Add("X-Vault-Request", "1");
         await other.PostAsJsonAsync("/api/auth/register", new { fullName = "Other Owner", email = "otherflow@example.test", password = "Registration123!", confirmPassword = "Registration123!" });
         await TestAuthentication.UseToken(other, await other.PostAsJsonAsync("/api/auth/login", new { email = "otherflow@example.test", password = "Registration123!" }));
-        check((await other.PostAsJsonAsync("/api/owner/assets", new { vaultId = vault.VaultId, name = "Unauthorized", type = "Other" })).StatusCode == HttpStatusCode.NotFound, "another owner cannot create an asset in this vault");
+        check((await other.PostAsJsonAsync("/api/owner/assets", new { vaultId = vault.VaultId, name = "Unauthorized", type = "Memento" })).StatusCode == HttpStatusCode.NotFound, "another owner cannot create an asset in this vault");
         check((await other.GetAsync($"/api/owner/assets/{asset.AssetId}")).StatusCode == HttpStatusCode.NotFound && (await other.GetFromJsonAsync<PageDto<AssetDto>>("/api/owner/assets"))!.Items.Count == 0, "another owner cannot read or list this asset");
         var selectionPath = $"/api/owner/assets/{asset.AssetId}/beneficiaries";
         check((await other.PostAsJsonAsync(selectionPath, new { email = "mainflow@example.test", allocation = 100 })).StatusCode == HttpStatusCode.NotFound, "only the asset owner can designate a beneficiary");
@@ -136,7 +140,7 @@ internal static class MainFlowTests
         check(secondCoOwnerResponse.StatusCode == HttpStatusCode.Created && secondCoOwner.Allocation == 100 && secondCoOwner.Relationship == "Child", "multiple co-owners on the same asset are allowed with normalized relationship");
         var allocations = (await client.GetFromJsonAsync<PageDto<BeneficiaryDto>>($"/api/owner/beneficiaries?assetId={asset.AssetId}"))!.Items;
         check(allocations.Count == 2 && allocations.All(x => x.Allocation == 100) && allocations.Any(x => x.Relationship == "Other") && allocations.Any(x => x.Relationship == "Child"), "multiple co-owner assignments persist with 100 allocation and distinct relationships");
-        var secondAssetResponse = await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = vault.VaultId, name = "Second Asset", type = "Other" });
+        var secondAssetResponse = await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = vault.VaultId, name = "Second Asset", type = "Memento" });
         var secondAsset = (await secondAssetResponse.Content.ReadFromJsonAsync<AssetDto>())!;
         check((await client.PostAsJsonAsync($"/api/owner/assets/{secondAsset.AssetId}/beneficiaries", new { email = "otherflow@example.test", allocation = 100 })).StatusCode == HttpStatusCode.Created, "same beneficiary can be designated for a second asset");
         await using (var scope = app.Services.CreateAsyncScope())
@@ -150,7 +154,7 @@ internal static class MainFlowTests
             storedVault.Status = "Locked";
             await db.SaveChangesAsync();
         }
-        check((await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = vault.VaultId, name = "Blocked", type = "Other" })).StatusCode == HttpStatusCode.Conflict, "inactive vault rejects new assets");
+        check((await client.PostAsJsonAsync("/api/owner/assets", new { vaultId = vault.VaultId, name = "Blocked", type = "Memento" })).StatusCode == HttpStatusCode.Conflict, "inactive vault rejects new assets");
         check((await client.PostAsJsonAsync($"/api/owner/assets/{secondAsset.AssetId}/beneficiaries", new { email = "thirdflow@example.test", allocation = 1 })).StatusCode == HttpStatusCode.Conflict, "inactive vault rejects beneficiary changes");
         check((await client.PostAsJsonAsync("/api/auth/logout", new { })).StatusCode == HttpStatusCode.NoContent, "JWT logout ends OTP grant without claiming access token revocation");
         client.DefaultRequestHeaders.Authorization = null;
