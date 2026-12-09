@@ -136,6 +136,14 @@ public sealed class LegalController(ManagementService service) : VaultController
     public Task<ReviewDto> Additional(int requestId, ReviewInput input, CancellationToken ct) =>
         service.Review(UserId, requestId, "Additional_Info", input, null, null, ct);
 
+    [HttpGet("~/api/legal/disputes")]
+    public Task<IReadOnlyList<DisputeDto>> Disputes([FromQuery] string? status = null, CancellationToken ct = default) =>
+        service.LegalDisputes(UserId, status, ct);
+
+    [HttpPost("~/api/legal/disputes/{disputeId:int}/resolve")]
+    public Task<DisputeDto> ResolveDispute(int disputeId, [FromBody] ResolveDisputeInput input, CancellationToken ct) =>
+        service.ResolveDispute(UserId, disputeId, input, ct);
+
     private async Task<ReviewDto> SubmitReview(int requestId, string decision, CancellationToken ct)
     {
         if (Request.HasFormContentType)
@@ -181,6 +189,15 @@ public sealed class BeneficiaryHandoverController(IBeneficiaryService service) :
         await service.Confirm(UserId, SessionId, handoverId, new ReceiptInput(form.Note), await ReadUpload(form.File, ct), await ReadSignature(form.Signature, ct), ct);
     [HttpGet("{handoverId:int}/receipt")] public Task<ReceiptDto> ReadReceipt(int handoverId, CancellationToken ct) => service.Receipt(UserId, SessionId, handoverId, ct);
     [HttpGet("{handoverId:int}/documents")] public Task<IReadOnlyList<DocumentDto>> Documents(int handoverId, CancellationToken ct) => service.Documents(UserId, SessionId, handoverId, ct);
+    [HttpGet("{handoverId:int}/certificate")] public Task<HandoverCertificateDto> Certificate(int handoverId, CancellationToken ct) => service.Certificate(UserId, SessionId, handoverId, ct);
+    [HttpPost("{handoverId:int}/disputes")]
+    [ProducesResponseType(typeof(DisputeDto), StatusCodes.Status201Created)]
+    public async Task<ActionResult<DisputeDto>> CreateDispute(int handoverId, [FromBody] CreateDisputeInput input, CancellationToken ct)
+    {
+        var created = await service.CreateDispute(UserId, SessionId, handoverId, input, ct);
+        return StatusCode(StatusCodes.Status201Created, created);
+    }
+    [HttpGet("{handoverId:int}/disputes")] public Task<IReadOnlyList<DisputeDto>> Disputes(int handoverId, CancellationToken ct) => service.Disputes(UserId, SessionId, handoverId, ct);
 }
 
 [ApiController, Authorize, Route("api/notifications")]

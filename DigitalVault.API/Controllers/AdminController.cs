@@ -100,4 +100,28 @@ public sealed class AdminController(AdminService adminService, ManagementService
     [HttpPost("integrations/{serviceId}/ping")]
     public Task<TestIntegrationResultDto> PingIntegration(string serviceId, CancellationToken ct)
         => adminService.PingIntegrationAsync(UserId, serviceId, ct);
+
+    [HttpGet("asset-types")]
+    public Task<IReadOnlyList<AdminAssetTypeDto>> GetAssetTypes(CancellationToken ct)
+        => adminService.GetAdminAssetTypesAsync(UserId, ct);
+
+    [HttpPost("asset-types")]
+    [ProducesResponseType(typeof(AdminAssetTypeDto), StatusCodes.Status201Created)]
+    public async Task<ActionResult<AdminAssetTypeDto>> CreateAssetType([FromBody] CreateAssetTypeInput input, CancellationToken ct)
+    {
+        var created = await adminService.CreateAssetTypeAsync(UserId, input, ct);
+        return StatusCode(StatusCodes.Status201Created, created);
+    }
+
+    [HttpPut("asset-types/{id:int}")]
+    public Task<AdminAssetTypeDto> UpdateAssetType(int id, [FromBody] UpdateAssetTypeInput input, CancellationToken ct)
+        => adminService.UpdateAssetTypeAsync(UserId, id, input, ct);
+
+    [HttpGet("settings")]
+    public Task<IReadOnlyList<SystemSettingDto>> GetSettings(CancellationToken ct)
+        => adminService.GetSettingsAsync(UserId, ct);
+
+    [HttpPut("settings")]
+    public Task<IReadOnlyList<SystemSettingDto>> UpdateSettings([FromBody] UpdateSystemSettingsInput input, CancellationToken ct)
+        => adminService.UpdateSettingsAsync(UserId, input, ct);
 }

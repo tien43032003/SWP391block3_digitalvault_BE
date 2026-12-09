@@ -19,6 +19,12 @@ public sealed record OwnerLifeStatusDto(int OwnerId, string FullName, string Sta
 {
     public DateTime? LastConfirmedAliveAt { get; init; }
 }
-public sealed record LifeConfirmationDto(int OwnerId, DateTime? LastConfirmedAliveAt);
+public sealed record LifeConfirmationDto(
+    int OwnerId,
+    DateTime? LastConfirmedAliveAt,
+    int FrequencyDays,
+    int GracePeriodDays,
+    DateTime? NextDueAt,
+    int TotalCheckIns);
 public sealed record LegalHistoryDto(int VerificationId, int RequestId, int VerifierId, string VerifierName,
     string Status, string? Comment, DateTime SubmittedAt, DateTime? ReviewedAt);

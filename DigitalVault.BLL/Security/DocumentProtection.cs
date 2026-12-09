@@ -12,7 +12,7 @@ public sealed class SecurityOptions
     public Dictionary<int, string> SignerCertificates { get; set; } = new();
     public List<string> TrustedRootCertificates { get; set; } = new();
 }
-public sealed record ProtectedDocument(UploadFile File, int SignerId, byte[]? Signature, string? Purpose = null);
+public sealed record ProtectedDocument(UploadFile File, int SignerId, byte[]? Signature, string? Purpose = null, string? Sha256 = null);
 public sealed class DocumentProtection(SecurityOptions options)
 {
     public async Task<ProtectedDocument> Read(IDocumentStore store, string path, CancellationToken ct)
@@ -76,9 +76,15 @@ public sealed class DocumentProtection(SecurityOptions options)
         try { var key = Convert.FromBase64String(options.EncryptionKey); if (key.Length == 32) return key; } catch (FormatException) { }
         throw new WorkflowException(503, "Configure Security:EncryptionKey as a base64 32-byte secret.");
     }
+    public static string ComputeSha256(byte[] content)
+        => Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
+
     public byte[] Encrypt(ProtectedDocument document)
     {
-        var plain = JsonSerializer.SerializeToUtf8Bytes(document);
+        var normalized = string.IsNullOrEmpty(document.Sha256)
+            ? document with { Sha256 = ComputeSha256(document.File.Content) }
+            : document;
+        var plain = JsonSerializer.SerializeToUtf8Bytes(normalized);
         var nonce = RandomNumberGenerator.GetBytes(12);
         var tag = new byte[16]; var cipher = new byte[plain.Length];
         using var aes = new AesGcm(Key(), 16);

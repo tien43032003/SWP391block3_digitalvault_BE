@@ -2,13 +2,15 @@ using System.ComponentModel.DataAnnotations;
 using System.Security.Cryptography;
 using System.Text;
 using DigitalVault.BLL.DTOs;
+using DigitalVault.BLL.Services;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DigitalVault.BLL.Security;
 
 public sealed record GoogleEmailIdentity(string Email, string FullName);
 
 // Separate from beneficiary OTP: Google verification never grants inheritance access.
-public sealed class GoogleLoginOtp(IOtpSender sender, TimeProvider clock)
+public sealed class GoogleLoginOtp(IOtpSender sender, TimeProvider clock, IServiceScopeFactory? scopeFactory = null)
 {
     private sealed record Pending(string Browser, GoogleEmailIdentity Identity, byte[] Hash, DateTime Expires)
     {
@@ -21,15 +23,16 @@ public sealed class GoogleLoginOtp(IOtpSender sender, TimeProvider clock)
 
     public async Task<OtpChallenge> Request(string browser, GoogleEmailIdentity identity, CancellationToken ct)
     {
+        var expiryMinutes = await SystemSettingsScopeReader.GetIntAsync(scopeFactory, SystemSettingKeys.OtpExpiryMinutes, 5, ct);
         await gate.WaitAsync(ct);
         try
         {
-            return await RequestLocked(browser, identity, ct);
+            return await RequestLocked(browser, identity, expiryMinutes, ct);
         }
         finally { gate.Release(); }
     }
 
-    private async Task<OtpChallenge> RequestLocked(string browser, GoogleEmailIdentity identity, CancellationToken ct)
+    private async Task<OtpChallenge> RequestLocked(string browser, GoogleEmailIdentity identity, int expiryMinutes, CancellationToken ct)
     {
         foreach (var key in pending.Where(x => x.Value.Expires <= Now).Select(x => x.Key).ToArray()) pending.Remove(key);
         foreach (var key in sent.Where(x => x.Value <= Now.AddMinutes(-1)).Select(x => x.Key).ToArray()) sent.Remove(key);
@@ -40,9 +43,9 @@ public sealed class GoogleLoginOtp(IOtpSender sender, TimeProvider clock)
         if (pending.Count >= 10000) throw new WorkflowException(503, "Too many pending sign-ins. Retry later.");
         var id = Guid.NewGuid().ToString("N");
         var code = RandomNumberGenerator.GetInt32(1000000).ToString("D6");
-        await sender.Send(email, code, ct);
+        await sender.Send(email, code, expiryMinutes, ct);
         foreach (var key in pending.Where(x => x.Value.Browser == browser).Select(x => x.Key).ToArray()) pending.Remove(key);
-        var expires = Now.AddMinutes(5);
+        var expires = Now.AddMinutes(expiryMinutes);
         pending[id] = new Pending(browser, identity with { Email = email }, Hash(id, code), expires);
         sent[email] = Now;
         return new OtpChallenge(id, expires);
@@ -57,8 +60,9 @@ public sealed class GoogleLoginOtp(IOtpSender sender, TimeProvider clock)
 
     public async Task<OtpChallenge> Resend(string browser, string id, CancellationToken ct)
     {
+        var expiryMinutes = await SystemSettingsScopeReader.GetIntAsync(scopeFactory, SystemSettingKeys.OtpExpiryMinutes, 5, ct);
         await gate.WaitAsync(ct);
-        try { return await RequestLocked(browser, Find(browser, id).Identity, ct); }
+        try { return await RequestLocked(browser, Find(browser, id).Identity, expiryMinutes, ct); }
         finally { gate.Release(); }
     }
 

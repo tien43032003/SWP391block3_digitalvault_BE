@@ -30,6 +30,14 @@ public interface IVaultRepository
     Task<List<HandoverRequest>> Requests(int executor, CancellationToken ct);
     Task<HandoverRequest?> Request(int id, CancellationToken ct);
     Task<List<HandoverCase>> Inherited(int beneficiary, CancellationToken ct);
+    Task<List<AssetType>> ActiveAssetTypes(CancellationToken ct);
+    Task<List<AssetType>> AllAssetTypes(CancellationToken ct);
+    Task<AssetType?> AssetTypeById(int id, CancellationToken ct);
+    Task<AssetType?> AssetTypeByCode(string code, CancellationToken ct);
+    Task<bool> IsActiveAssetTypeCode(string code, CancellationToken ct);
+    void AddAssetType(AssetType assetType);
+    Task<List<SystemSetting>> GetSystemSettings(CancellationToken ct);
+    Task<SystemSetting?> GetSystemSetting(string key, CancellationToken ct);
     void Add<T>(T entity) where T : class;
     Task Save(CancellationToken ct);
 }
@@ -189,6 +197,29 @@ public sealed class VaultRepository(DigitalVaultDbContext db) : IVaultRepository
         => db.HandoverCases.Include(x => x.Request).ThenInclude(x => x.LegalVerifications).Include(x => x.Assignment).ThenInclude(x => x.Asset).ThenInclude(x => x.AssetDocuments).Where(x => x.Assignment.BeneficiaryId == beneficiary && x.Assignment.Status == "Active" && x.Request.LegalVerifications.Any(v => v.Status == "Approved") && (x.Status == "In_Progress" || x.Status == "Completed" || x.Status == "Received")).OrderBy(x => x.HandoverId).AsSplitQuery().ToListAsync(ct);
 
     public void Add<T>(T entity) where T : class => db.Add(entity);
+
+    public Task<List<AssetType>> ActiveAssetTypes(CancellationToken ct)
+        => db.AssetTypes.AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.SortOrder).ThenBy(x => x.TypeId).ToListAsync(ct);
+
+    public Task<List<AssetType>> AllAssetTypes(CancellationToken ct)
+        => db.AssetTypes.AsNoTracking().OrderBy(x => x.SortOrder).ThenBy(x => x.TypeId).ToListAsync(ct);
+
+    public Task<AssetType?> AssetTypeById(int id, CancellationToken ct)
+        => db.AssetTypes.SingleOrDefaultAsync(x => x.TypeId == id, ct);
+
+    public Task<AssetType?> AssetTypeByCode(string code, CancellationToken ct)
+        => db.AssetTypes.FirstOrDefaultAsync(x => x.Code.ToUpper() == code.ToUpper(), ct);
+
+    public Task<bool> IsActiveAssetTypeCode(string code, CancellationToken ct)
+        => db.AssetTypes.AnyAsync(x => x.IsActive && x.Code.ToUpper() == code.ToUpper(), ct);
+
+    public void AddAssetType(AssetType assetType) => db.AssetTypes.Add(assetType);
+
+    public Task<List<SystemSetting>> GetSystemSettings(CancellationToken ct)
+        => db.SystemSettings.OrderBy(x => x.SettingKey).ToListAsync(ct);
+
+    public Task<SystemSetting?> GetSystemSetting(string key, CancellationToken ct)
+        => db.SystemSettings.SingleOrDefaultAsync(x => x.SettingKey == key, ct);
 
     public async Task Save(CancellationToken ct)
     {

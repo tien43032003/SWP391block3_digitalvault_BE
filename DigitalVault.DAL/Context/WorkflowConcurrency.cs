@@ -8,6 +8,14 @@ public partial class DigitalVaultDbContext
     {
         // Thêm bảng STORED_DOCUMENTS trước để quy ước PostgreSQL áp dụng luôn cho cột CreatedAt của nó
         ConfigureStoredDocuments(modelBuilder);
+        ConfigureAssetTypes(modelBuilder);
+        ConfigureSystemSettings(modelBuilder);
+        ConfigureDisputes(modelBuilder);
+        modelBuilder.Entity<BeneficiaryAssignment>()
+            .Property(x => x.Relationship)
+            .HasMaxLength(20)
+            .IsUnicode(false)
+            .HasDefaultValue("Other");
         ApplyPostgresConventions(modelBuilder);
         modelBuilder.Entity<RefreshToken>().Property(x => x.IsRevoked).IsConcurrencyToken();
         modelBuilder.Entity<HandoverRequest>().Property(x => x.Status).IsConcurrencyToken();

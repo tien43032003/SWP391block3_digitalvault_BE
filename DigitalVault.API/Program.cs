@@ -77,6 +77,7 @@ if (OperatingSystem.IsWindows())
 
 // 3. Đăng ký Repositories & Business Services
 builder.Services.AddScoped<IVaultRepository, VaultRepository>();
+builder.Services.AddScoped<ISystemSettingsService, SystemSettingsService>();
 builder.Services.AddScoped<VaultService>();
 builder.Services.AddScoped<IWorkflowRepository, WorkflowRepository>();
 builder.Services.AddScoped<ManagementService>();

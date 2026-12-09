@@ -27,6 +27,7 @@ internal static class BeneficiaryAssignmentTests
     {
         await using var db = new DigitalVaultDbContext(options);
         await db.Database.EnsureCreatedAsync();
+        await DbInitializer.SeedDefaultsAsync(db);
         var identity = new IdentityService(new VaultRepository(db));
         var owner = 0;
         foreach (var email in new[] { "owner@example.test", "bob@example.test", "carol@example.test" })
@@ -35,7 +36,7 @@ internal static class BeneficiaryAssignmentTests
             if (owner == 0) owner = result.UserId;
         }
         var vault = await Service(db).CreateVault(owner, new CreateVaultInput { Name = "Fixture" }, default);
-        var asset = await Service(db).CreateAsset(owner, new CreateAssetInput { VaultId = vault.VaultId, Name = "Fixture", Type = "Other" }, default);
+        var asset = await Service(db).CreateAsset(owner, new CreateAssetInput { VaultId = vault.VaultId, Name = "Fixture", Type = "SafeCode" }, default);
         return (owner, asset.AssetId);
     }
 
@@ -71,13 +72,15 @@ internal static class BeneficiaryAssignmentTests
             .AddInterceptors(new CompetingAssignment(options, fixture.Owner, fixture.Asset)).Options;
         await using (var db = new DigitalVaultDbContext(competingOptions))
         {
-            try { await Service(db).AssignBeneficiary(fixture.Owner, fixture.Asset, new AssignBeneficiaryInput { Email = "bob@example.test", Allocation = 60 }, default); throw new Exception("Expected concurrency conflict"); }
-            catch (RepositoryConflictException) { check(true, "simultaneous allocation updates are rejected by asset concurrency token"); }
+            try { await Service(db).AssignBeneficiary(fixture.Owner, fixture.Asset, new AssignBeneficiaryInput { Email = "bob@example.test", Relationship = "Child", Allocation = 60 }, default); throw new Exception("Expected concurrency conflict"); }
+            catch (RepositoryConflictException) { check(true, "simultaneous co-owner updates are rejected by asset concurrency token"); }
         }
         await using (var db = new DigitalVaultDbContext(options))
         {
             var allocations = await db.BeneficiaryAssignments.Include(x => x.Beneficiary).ToListAsync();
-            check(allocations.Count == 1 && allocations.Single().Beneficiary.Email == "carol@example.test" && allocations.Single().Allocation == 60 && await db.AuditLogs.CountAsync(x => x.Action == "AssignBeneficiary") == 1, "concurrent rejected assignment leaves total allocation within 100 percent and no partial audit");
+            check(allocations.Count == 1 && allocations.Single().Beneficiary.Email == "carol@example.test" && allocations.Single().Allocation == 100m && allocations.Single().Relationship == "Spouse" && await db.AuditLogs.CountAsync(x => x.Action == "AssignBeneficiary") == 1, "concurrent rejected assignment leaves persisted 100 allocation, relationship and no partial audit");
+            var second = await Service(db).AssignBeneficiary(fixture.Owner, fixture.Asset, new AssignBeneficiaryInput { Email = "bob@example.test", Relationship = "Child" }, default);
+            check(second.Allocation == 100m && second.Relationship == "Child", "sequential second co-owner succeeds without 100 percent cap");
         }
     }
 
@@ -90,7 +93,7 @@ internal static class BeneficiaryAssignmentTests
             {
                 ran = true;
                 await using var other = new DigitalVaultDbContext(options);
-                await Service(other).AssignBeneficiary(owner, asset, new AssignBeneficiaryInput { Email = "carol@example.test", Allocation = 60 }, cancellationToken);
+                await Service(other).AssignBeneficiary(owner, asset, new AssignBeneficiaryInput { Email = "carol@example.test", Relationship = "Spouse", Allocation = 60 }, cancellationToken);
             }
             return result;
         }

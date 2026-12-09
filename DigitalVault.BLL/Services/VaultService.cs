@@ -20,7 +20,8 @@ public sealed class VaultService(
     IOtpSender mailSender,
    IConfiguration configuration,
     IWorkflowRepository? workflow = null,
-    SubscriptionQuotaService? quotas = null)
+    SubscriptionQuotaService? quotas = null,
+    ISystemSettingsService? settings = null)
 {
     public const string OwnerRole = "Owner";
     public const string ExecutorRole = "Executor";
@@ -94,6 +95,12 @@ public sealed class VaultService(
         return Map(vault);
     }
 
+    public async Task<IReadOnlyList<AssetTypeOptionDto>> ActiveAssetTypes(CancellationToken ct)
+    {
+        var types = await repository.ActiveAssetTypes(ct);
+        return types.Select(t => new AssetTypeOptionDto(t.Code, t.Name)).ToArray();
+    }
+
     public async Task<AssetDto> CreateAsset(int user, CreateAssetInput input, CancellationToken ct)
     {
         ValidateInput(input);
@@ -101,9 +108,13 @@ public sealed class VaultService(
         var vault = await OwnedVault(user, input.VaultId, ct);
         await HandoverEvidence.EnsureOwnerNotDeceased(user, workflow, store, protection, ct);
         if (vault.Status != "Active") throw new WorkflowException(409, "Kho không còn hoạt động.");
-        Editable(vault); vault.UpdatedAt = RecordVersion.Next(vault.UpdatedAt);
+        Editable(vault);
+        var assetType = await repository.AssetTypeByCode(input.Type.Trim(), ct);
+        if (assetType is null || !assetType.IsActive)
+            throw new WorkflowException(400, "Loại tài sản không hợp lệ hoặc đã ngừng hoạt động.");
+        vault.UpdatedAt = RecordVersion.Next(vault.UpdatedAt);
         var now = DateTime.UtcNow;
-        var asset = new DigitalAsset { VaultId = vault.VaultId, AssetName = input.Name.Trim(), AssetType = input.Type.Trim(), Description = input.Description?.Trim(), Status = "Active", CreatedAt = now, UpdatedAt = now };
+        var asset = new DigitalAsset { VaultId = vault.VaultId, AssetName = input.Name.Trim(), AssetType = assetType.Code, Description = input.Description?.Trim(), Status = "Active", CreatedAt = now, UpdatedAt = now };
         asset.EncryptionKeys.Add(new EncryptionKey
         {
             EncryptedKey = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)),
@@ -142,7 +153,7 @@ public sealed class VaultService(
     public async Task<HandoverDto> CreateHandoverRequest(int user, int vaultId, string requestType, CancellationToken ct)
     {
         if (requestType != "Inheritance") throw new WorkflowException(400, "Chỉ hỗ trợ hồ sơ thừa kế.");
-        return await new ManagementService(repository, workflow ?? throw new WorkflowException(503, "Hệ thống chưa cấu hình lưu trữ quy trình bàn giao."), store, protection).CreateRequest(user, vaultId, ct);
+        return await new ManagementService(repository, workflow ?? throw new WorkflowException(503, "Hệ thống chưa cấu hình lưu trữ quy trình bàn giao."), store, protection, settings).CreateRequest(user, vaultId, ct);
     }
 
     public async Task<PageDto<AssetDto>> OwnerAssets(int user, int page, int pageSize, CancellationToken ct, int? vaultId = null)
@@ -170,7 +181,7 @@ public sealed class VaultService(
         await Role(user, OwnerRole, ct);
         ManagementService.Paging(page, pageSize);
         var assets = asset.HasValue ? new List<DigitalAsset> { await Owned(user, asset.Value, ct) } : await repository.OwnerAssets(user, ct);
-        var allItems = assets.SelectMany(a => a.BeneficiaryAssignments.Select(b => new BeneficiaryDto(a.AssetId, b.BeneficiaryId, b.Beneficiary.FullName, b.Allocation, b.Status))).ToArray();
+        var allItems = assets.SelectMany(a => a.BeneficiaryAssignments.Select(b => new BeneficiaryDto(a.AssetId, b.BeneficiaryId, b.Beneficiary.FullName, b.Allocation, b.Status, b.Relationship))).ToArray();
         var items = allItems.Skip((page - 1) * pageSize).Take(pageSize).ToArray();
         return new PageDto<BeneficiaryDto>(page, pageSize, items);
     }
@@ -180,7 +191,7 @@ public sealed class VaultService(
         var asset = await Owned(owner, assetId, ct);
         await HandoverEvidence.EnsureOwnerNotDeceased(owner, workflow, store, protection, ct);
         ValidateInput(input);
-        if (decimal.Round(input.Allocation, 2) != input.Allocation) throw new WorkflowException(400, "Tỷ lệ chỉ được tối đa hai chữ số thập phân.");
+        var relationship = RelationshipHelper.NormalizeOrThrow(input.Relationship);
         if (asset.Status != "Active" || asset.Vault.Status != "Active") throw new WorkflowException(409, "Kho hoặc tài sản không còn hoạt động.");
         Editable(asset.Vault); asset.Vault.UpdatedAt = RecordVersion.Next(asset.Vault.UpdatedAt);
 
@@ -200,8 +211,6 @@ public sealed class VaultService(
             throw new WorkflowException(409, "Tài khoản người nhận đã có hồ sơ báo tử kèm giấy chứng tử, không thể chỉ định làm người thụ hưởng.");
         if (asset.BeneficiaryAssignments.Any(x => x.BeneficiaryId == recipient.UserId && (x.Status == "Active" || x.Status == "Pending")))
             throw new WorkflowException(409, "Người này đã được gán cho tài sản.");
-        if (asset.BeneficiaryAssignments.Where(x => x.Status == "Active").Sum(x => x.Allocation) + input.Allocation > 100m)
-            throw new WorkflowException(409, "Tổng tỷ lệ phân bổ không được vượt quá 100%.");
         var now = DateTime.UtcNow;
         if (!recipient.Roles.Any(x => x.RoleName == BeneficiaryRole))
         {
@@ -214,7 +223,8 @@ public sealed class VaultService(
         {
             AssetId = assetId,
             BeneficiaryId = recipient.UserId,
-            Allocation = input.Allocation,
+            Allocation = 100m,
+            Relationship = relationship,
             Status = "Active",
             CreatedAt = now,
             UpdatedAt = now
@@ -228,7 +238,7 @@ public sealed class VaultService(
             await repository.Save(ct);
         }
         catch (RepositoryDuplicateException) { throw new WorkflowException(409, "Danh sách người thụ hưởng vừa thay đổi. Hãy tải lại rồi thử lại."); }
-        return new BeneficiaryDto(assetId, recipient.UserId, recipient.FullName, assignment.Allocation, assignment.Status);
+        return new BeneficiaryDto(assetId, recipient.UserId, recipient.FullName, assignment.Allocation, assignment.Status, assignment.Relationship);
     }
 
     private async Task SendInvitationEmailAsync(string toEmail, string registerUrl, CancellationToken ct)
@@ -251,11 +261,14 @@ public sealed class VaultService(
         }
     }
 
-    private static void Validate(UploadFile file)
+    private Task<int> MaxFileSizeMb(CancellationToken ct)
+        => settings?.GetIntAsync(SystemSettingKeys.UploadMaxFileSizeMb, 10, ct) ?? Task.FromResult(10);
+
+    private static void Validate(UploadFile file, int maxMb)
     {
-        if (file.Content.Length > 10 * 1024 * 1024) throw new WorkflowException(413, "Tệp vượt quá 10 MB.");
+        if (file.Content.Length > (long)maxMb * 1024 * 1024) throw new WorkflowException(413, $"Tệp vượt quá {maxMb} MB.");
         if (file.Content.Length == 0 || string.IsNullOrWhiteSpace(file.FileName) || file.FileName.Length > 255 || file.FileName is "." or ".." || file.FileName.Any(char.IsControl) || file.FileName.IndexOfAny(new[] { '/', '\\', '\0' }) >= 0)
-            throw new WorkflowException(400, "Cần tệp có nội dung, tối đa 10 MB và tên tệp hợp lệ.");
+            throw new WorkflowException(400, $"Cần tệp có nội dung, tối đa {maxMb} MB và tên tệp hợp lệ.");
         if (file.FileType.Length > 50 || !new[] { "application/pdf", "image/png", "image/jpeg", "text/plain" }.Contains(file.FileType))
             throw new WorkflowException(400, "Chỉ hỗ trợ tệp PDF, PNG, JPEG và văn bản thuần.");
         var bytes = file.Content;
@@ -296,7 +309,7 @@ public sealed class VaultService(
             if (!asset.BeneficiaryAssignments.Any(a => a.BeneficiaryId == beneficiaryId && a.Status == "Active"))
                 throw new WorkflowException(409, "Hãy chọn người thụ hưởng đã được phân bổ; tải giấy tờ không tạo phân bổ mới.");
         }
-        Validate(file); RequireSignature(file, signature, user);
+        Validate(file, await MaxFileSizeMb(ct)); RequireSignature(file, signature, user);
         var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature));
         if (quotas is not null) await quotas.EnsureStorageAvailable(user, protectedBytes.LongLength, ct);
         var path = await store.Write(protectedBytes, ct);
@@ -361,7 +374,10 @@ public sealed class VaultService(
     {
         var r = await Executed(user, request, ct);
         var d = r.HandoverDocuments.SingleOrDefault(x => x.HandoverDocumentId == document) ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ.");
-        return await Read(d.StoragePath, ct);
+        var content = await Read(d.StoragePath, ct);
+        Audit(user, "DownloadDocument", "HandoverDocument", d.HandoverDocumentId, "Success");
+        await repository.Save(ct);
+        return content;
     }
 
     private async Task<DocumentContent> Read(string path, CancellationToken ct)
@@ -381,7 +397,7 @@ public sealed class VaultService(
         var r = await Executed(user, request, ct);
         if (r.Status is not ("Draft" or "Rejected" or "Additional_Info")) throw new WorkflowException(409, "Chỉ sửa được giấy tờ trước khi nộp thẩm định.");
         if (purpose is not ("DeathCertificate" or "Evidence")) throw new WorkflowException(400, "Loại giấy tờ bàn giao không hợp lệ.");
-        Validate(file); if (signature is not null) RequireSignature(file, signature, user);
+        Validate(file, await MaxFileSizeMb(ct)); if (signature is not null) RequireSignature(file, signature, user);
         using var quotaLock = quotas is null ? null : await quotas.LockUser(r.Vault.OwnerId, ct);
         var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature, purpose));
         if (quotas is not null) await quotas.EnsureStorageAvailable(r.Vault.OwnerId, protectedBytes.LongLength, ct);
@@ -410,7 +426,7 @@ public sealed class VaultService(
         if (r.Status != "Approved" && r.Status != "In_Progress") throw new WorkflowException(409, "Hồ sơ phải đã được duyệt hoặc đang thực hiện.");
         if (!r.LegalVerifications.Any(x => x.Status == "Approved") || r.HandoverCases.Count == 0)
             throw new WorkflowException(409, "Hồ sơ cần được thẩm định chấp thuận và có phần bàn giao.");
-        Validate(file); RequireSignature(file, signature, user);
+        Validate(file, await MaxFileSizeMb(ct)); RequireSignature(file, signature, user);
         using var quotaLock = quotas is null ? null : await quotas.LockUser(r.Vault.OwnerId, ct);
         var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature));
         if (quotas is not null) await quotas.EnsureStorageAvailable(r.Vault.OwnerId, protectedBytes.LongLength, ct);
@@ -451,7 +467,7 @@ public sealed class VaultService(
             throw new WorkflowException(400, "Cần người thẩm định pháp lý không liên quan đến hồ sơ.");
         if (comment?.Length > 2000) throw new WorkflowException(400, "Ghi chú tối đa 2000 ký tự.");
         await HandoverEvidence.RequireDeathCertificate(r, store, protection, ct);
-        Validate(file);
+        Validate(file, await MaxFileSizeMb(ct));
         if (signature is not null) RequireSignature(file, signature, user);
         using var quotaLock = quotas is null ? null : await quotas.LockUser(r.Vault.OwnerId, ct);
         var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature, "Evidence"));
@@ -501,7 +517,12 @@ public sealed class VaultService(
         await InheritedAsset(user, asset, ct);
         var a = await repository.Asset(asset, ct) ?? throw new WorkflowException(404, "Không tìm thấy tài sản.");
         var d = a.AssetDocuments.SingleOrDefault(x => x.DocumentId == document && x.Status == "Active") ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ đã bàn giao.");
-        return await Read(d.StoragePath, ct);
+        if (workflow is not null && await workflow.HasOpenDisputeForAsset(asset, ct))
+            throw new WorkflowException(409, "Tài sản đang có khiếu nại chưa được giải quyết, tạm thời không thể tải tài liệu.");
+        var content = await Read(d.StoragePath, ct);
+        Audit(user, "DownloadDocument", "AssetDocument", d.DocumentId, "Success");
+        await repository.Save(ct);
+        return content;
     }
 
     private void Audit(int user, string action, string type, int id, string result) => repository.Add(new AuditLog

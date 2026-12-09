@@ -9,7 +9,7 @@ using VaultEntity = global::DigitalVault.DAL.Entities.DigitalVault;
 
 namespace DigitalVault.BLL.Services;
 
-public sealed class ManagementService(IVaultRepository repository, IWorkflowRepository workflow, IDocumentStore store, DocumentProtection protection)
+public sealed class ManagementService(IVaultRepository repository, IWorkflowRepository workflow, IDocumentStore store, DocumentProtection protection, ISystemSettingsService? settings = null)
 {
     private static bool Assigned(ExecutorAssignment a) => a.Status is "Active" or "AutoAssigned";
     public async Task<VaultExecutorDto> OwnerVaultExecutor(int user, int vaultId, CancellationToken ct)
@@ -129,23 +129,42 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         return new(page, size, rows.Select(r => new ExecutorOptionDto(r.UserId, r.FullName)).ToArray());
     }
 
+    private async Task<(int FrequencyDays, int GracePeriodDays)> GetProofOfLifeScheduleAsync(CancellationToken ct)
+    {
+        if (settings is not null)
+        {
+            var freq = await settings.GetIntAsync(SystemSettingKeys.ProofOfLifeFrequencyDays, 30, ct);
+            var grace = await settings.GetIntAsync(SystemSettingKeys.ProofOfLifeGracePeriodDays, 7, ct);
+            return (freq, grace);
+        }
+        return await workflow.GetProofOfLifeScheduleAsync(ct);
+    }
+
+    private Task<int> MaxFileSizeMb(CancellationToken ct)
+        => settings?.GetIntAsync(SystemSettingKeys.UploadMaxFileSizeMb, 10, ct) ?? Task.FromResult(10);
+
     public async Task<LifeConfirmationDto> LifeConfirmation(int user, CancellationToken ct)
     {
         await Require(user, ct, VaultService.OwnerRole);
         await ProcessOverdueProofOfLives(DateTime.UtcNow, ct);
-        return new(user, await LastConfirmedAlive(user, ct));
+        var (frequencyDays, gracePeriodDays) = await GetProofOfLifeScheduleAsync(ct);
+        var lastConfirmedAliveAt = await LastConfirmedAlive(user, ct);
+        var nextDueAt = lastConfirmedAliveAt?.AddDays(frequencyDays);
+        var totalCheckIns = await workflow.CountLifeCheckInDays(user, ct);
+        return new(user, lastConfirmedAliveAt, frequencyDays, gracePeriodDays, nextDueAt, totalCheckIns);
     }
 
     public async Task<int> ProcessOverdueProofOfLives(DateTime now, CancellationToken ct)
     {
         var proofs = await workflow.ActiveProofOfLives(ct);
+        var (frequencyDays, gracePeriodDays) = await GetProofOfLifeScheduleAsync(ct);
         var triggeredCount = 0;
         var changed = false;
 
         foreach (var proof in proofs)
         {
-            var nextDue = proof.NextPingDue != default ? proof.NextPingDue : proof.LastPingAt.AddDays(proof.FrequencyDays);
-            var graceEndsAt = nextDue.AddDays(proof.GracePeriodDays);
+            var nextDue = proof.LastPingAt.AddDays(frequencyDays);
+            var graceEndsAt = nextDue.AddDays(gracePeriodDays);
 
             if (now > graceEndsAt)
             {
@@ -161,12 +180,12 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
                     {
                         _ = await CreateRequest(proof.UserId, vaultSummary.VaultId, ct, "DeadManSwitch");
                         Audit(proof.UserId, "DeadManSwitchTriggered", "DigitalVault", vaultSummary.VaultId);
-                        Notify(proof.UserId, "ProofOfLife", "Đã kích hoạt bàn giao tự động", $"Kho '{vaultSummary.VaultName}' đã được tự động khởi tạo yêu cầu bàn giao do quá hạn điểm danh và hết thời gian ân hạn.");
+                        Notify(proof.UserId, "ProofOfLife", "Đã kích hoạt bàn giao tự động", $"Kho '{vaultSummary.VaultName}' đã được tự động khởi tạo yêu cầu bàn giao do quá hạn tưới cây trong Vườn ký ức và hết thời gian ân hạn.");
                         triggeredCount++;
                     }
                     catch (WorkflowException)
                     {
-                        // Kho chưa đủ điều kiện bàn giao (chưa đủ 100% phân bổ/tài liệu) hoặc đã có đơn bàn giao đang xử lý -> bỏ qua kho này
+                        // Kho chưa đủ điều kiện bàn giao (chưa có người thụ hưởng/tài liệu) hoặc đã có đơn bàn giao đang xử lý -> bỏ qua kho này
                     }
                 }
             }
@@ -175,7 +194,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
                 proof.Status = "Warning";
                 proof.MissedCount = Math.Max(proof.MissedCount, 1);
                 proof.UpdatedAt = now;
-                Notify(proof.UserId, "ProofOfLife", "Cảnh báo quá hạn điểm danh", "Bạn đã quá hạn điểm danh định kỳ. Vui lòng xác nhận còn sống trong thời gian ân hạn để tránh hệ thống tự động kích hoạt bàn giao.");
+                Notify(proof.UserId, "ProofOfLife", "Cảnh báo quá hạn tưới cây trong Vườn ký ức", "Bạn đã quá hạn tưới cây trong Vườn ký ức định kỳ. Vui lòng tưới cây trong Vườn ký ức trong thời gian ân hạn để tránh hệ thống tự động kích hoạt bàn giao.");
                 changed = true;
             }
         }
@@ -192,17 +211,19 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     {
         await Require(user, ct, VaultService.OwnerRole);
         if (await workflow.HasOwnerDeathRecord(user, ct))
-            throw new WorkflowException(409, "Đã có hồ sơ báo tử hoặc hồ sơ bàn giao được xác nhận pháp lý. Cần giải quyết hồ sơ đó trước khi xác nhận còn sống.");
+            throw new WorkflowException(409, "Đã có hồ sơ báo tử hoặc hồ sơ bàn giao được xác nhận pháp lý. Cần giải quyết hồ sơ đó trước khi tưới cây trong Vườn ký ức.");
         foreach (var verified in await workflow.ApprovedOwnerRequests(user, ct))
             if (string.Equals(verified.RequestType, "DeadManSwitch", StringComparison.OrdinalIgnoreCase) ||
                 await HandoverEvidence.FindDeathCertificate(verified, store, protection, ct) is not null)
-                throw new WorkflowException(409, "Đã có hồ sơ bàn giao được xác nhận pháp lý. Cần giải quyết hồ sơ đó trước khi xác nhận còn sống.");
+                throw new WorkflowException(409, "Đã có hồ sơ bàn giao được xác nhận pháp lý. Cần giải quyết hồ sơ đó trước khi tưới cây trong Vườn ký ức.");
         foreach (var request in await workflow.OwnerDeathReports(user, ct))
             if (await HandoverEvidence.FindDeathCertificate(request, store, protection, ct) is not null)
-                throw new WorkflowException(409, "Đã có hồ sơ báo tử hoặc hồ sơ bàn giao được xác nhận pháp lý. Cần giải quyết hồ sơ đó trước khi xác nhận còn sống.");
+                throw new WorkflowException(409, "Đã có hồ sơ báo tử hoặc hồ sơ bàn giao được xác nhận pháp lý. Cần giải quyết hồ sơ đó trước khi tưới cây trong Vườn ký ức.");
 
-        var now = await workflow.ConfirmLife(user, DateTime.UtcNow, ct);
-        return new(user, DateTime.SpecifyKind(now, DateTimeKind.Utc));
+        var (frequencyDays, gracePeriodDays) = await GetProofOfLifeScheduleAsync(ct);
+        var now = DateTime.SpecifyKind(await workflow.ConfirmLife(user, DateTime.UtcNow, frequencyDays, gracePeriodDays, ct), DateTimeKind.Utc);
+        var totalCheckIns = await workflow.CountLifeCheckInDays(user, ct);
+        return new(user, now, frequencyDays, gracePeriodDays, now.AddDays(frequencyDays), totalCheckIns);
     }
 
     private async Task<DateTime?> LastConfirmedAlive(int ownerId, CancellationToken ct)
@@ -287,7 +308,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     private void Audit(int user, string action, string type, int id) => repository.Add(new AuditLog { UserId = user, Action = action, EntityType = type, EntityId = id, Result = "Success", Timestamp = DateTime.UtcNow });
     private void Notify(int user, string type, string title, string message) => repository.Add(new Notification { UserId = user, Type = type, Title = title, Message = message, CreatedAt = DateTime.UtcNow });
     private static HandoverDto Map(HandoverRequest r) => r.ToDto();
-    private static AssignmentDto Map(BeneficiaryAssignment a) => new(a.AssignmentId, a.AssetId, a.BeneficiaryId, a.Beneficiary.FullName, a.Allocation, a.Status);
+    private static AssignmentDto Map(BeneficiaryAssignment a) => new(a.AssignmentId, a.AssetId, a.BeneficiaryId, a.Beneficiary.FullName, a.Allocation, a.Status, a.Relationship);
     private static ReceiptDto Map(BeneficiaryReceipt r) => new(r.ReceiptId, r.HandoverId, r.BeneficiaryId, r.Status, r.ConfirmationNote, r.ConfirmedAt);
     public async Task<VaultDto> UpdateVault(int user, int id, CreateVaultInput input, CancellationToken ct)
     {
@@ -309,7 +330,10 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         Validate(input); var a = await Asset(user, id, ct);
         await HandoverEvidence.EnsureOwnerNotDeceased(user, workflow, store, protection, ct);
         Active(a);
-        a.AssetName = input.Name.Trim(); a.AssetType = input.Type.Trim(); a.Description = input.Description?.Trim(); a.UpdatedAt = RecordVersion.Next(a.UpdatedAt); Touch(a.Vault);
+        var assetType = await repository.AssetTypeByCode(input.Type.Trim(), ct);
+        if (assetType is null || !assetType.IsActive)
+            throw new WorkflowException(400, "Loại tài sản không hợp lệ hoặc đã ngừng hoạt động.");
+        a.AssetName = input.Name.Trim(); a.AssetType = assetType.Code; a.Description = input.Description?.Trim(); a.UpdatedAt = RecordVersion.Next(a.UpdatedAt); Touch(a.Vault);
         Audit(user, "UpdateAsset", "DigitalAsset", id); await repository.Save(ct);
         return new(id, a.AssetName, a.AssetType, a.Description, a.Status, a.AssetDocuments.Where(d => d.Status != "Revoked").Select(d => new DocumentDto(d.DocumentId, d.FileName, d.FileType, d.IsEncrypted)).ToArray());
     }
@@ -341,14 +365,14 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
             if (recipient is null || recipient.Status != "Active" || recipient.UserId == user ||
                 await HandoverEvidence.IsUserDeceased(b.BeneficiaryId, workflow, store, protection, ct))
                 throw new WorkflowException(409, "Tài khoản người nhận hiện không sử dụng được.");
-            if (decimal.Round(input.Allocation, 2) != input.Allocation) throw new WorkflowException(400, "Tỷ lệ chỉ được tối đa hai chữ số thập phân.");
-            if (a.BeneficiaryAssignments.Where(x => x.Status == "Active" && x.AssignmentId != assignmentId).Sum(x => x.Allocation) + input.Allocation > 100) throw new WorkflowException(409, "Tổng tỷ lệ phân bổ vượt quá 100%.");
-            b.Allocation = input.Allocation;
+            var relationship = RelationshipHelper.NormalizeOrThrow(input.Relationship);
+            b.Relationship = relationship;
+            b.Allocation = 100m;
         }
         else b.Status = "Revoked";
         b.UpdatedAt = DateTime.UtcNow; a.UpdatedAt = RecordVersion.Next(a.UpdatedAt); Touch(a.Vault);
         Audit(user, input is null ? "RevokeAllocation" : "UpdateAllocation", "BeneficiaryAssignment", assignmentId);
-        Notify(b.BeneficiaryId, "Allocation", "Tỷ lệ phân bổ tài sản đã thay đổi", "Chủ sở hữu kho đã cập nhật hoặc thu hồi tỷ lệ phân bổ tài sản số của bạn.");
+        Notify(b.BeneficiaryId, "Allocation", "Thông tin đồng sở hữu tài sản đã thay đổi", "Chủ sở hữu kho đã cập nhật mối quan hệ hoặc thu hồi quyền thừa kế tài sản số của bạn.");
         await repository.Save(ct); return Map(b);
     }
     public async Task<PageDto<ManagedDocumentDto>> Documents(int user, int asset, int page, int size, CancellationToken ct)
@@ -362,7 +386,12 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     {
         var a = await Asset(user, asset, ct);
         var d = a.AssetDocuments.SingleOrDefault(d => d.DocumentId == document && d.Status != "Revoked") ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ.");
-        return await Read(d.StoragePath, ct);
+        if (await workflow.HasOpenDisputeForAsset(asset, ct))
+            throw new WorkflowException(409, "Tài sản đang có khiếu nại chưa được giải quyết, tạm thời không thể tải tài liệu.");
+        var content = await Read(d.StoragePath, ct);
+        Audit(user, "DownloadDocument", "AssetDocument", d.DocumentId);
+        await repository.Save(ct);
+        return content;
     }
     public async Task RevokeDocument(int user, int asset, int document, CancellationToken ct)
     {
@@ -405,8 +434,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         {
             var reasons = new List<string>();
             if (!a.AssetDocuments.Any(d => d.Status == "Active")) reasons.Add("thiếu giấy tờ");
-            var allocated = a.BeneficiaryAssignments.Where(b => b.Status == "Active").Sum(b => b.Allocation);
-            if (allocated != 100) reasons.Add($"mới phân bổ {allocated.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}% / 100%");
+            if (!a.BeneficiaryAssignments.Any(b => b.Status == "Active")) reasons.Add("chưa có người thụ hưởng");
             if (reasons.Count > 0) missing.Add($"\"{a.AssetName}\" {string.Join(", ", reasons)}");
         }
         if (missing.Count > 0) throw new WorkflowException(409, $"Chưa lập được hồ sơ: {string.Join("; ", missing)}.");
@@ -591,7 +619,10 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
             throw new WorkflowException(403, "Nội dung tệp đính kèm của tài sản được niêm phong bảo mật, chỉ Chủ sở hữu và Người thụ hưởng hợp pháp mới được phép giải mã tải về.");
         }
         var doc = r.HandoverDocuments.SingleOrDefault(d => d.HandoverDocumentId == document) ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ.");
-        return await Read(doc.StoragePath, ct);
+        var content = await Read(doc.StoragePath, ct);
+        Audit(user, "DownloadDocument", "HandoverDocument", doc.HandoverDocumentId);
+        await repository.Save(ct);
+        return content;
     }
     public async Task<ReviewDto> Review(int user, int id, string decision, ReviewInput input, UploadFile? file = null, byte[]? signature = null, CancellationToken ct = default)
     {
@@ -603,7 +634,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         {
             if (file is null || (signature is null && protection.SignatureRequired))
                 throw new WorkflowException(400, "Vui lòng tải lên tệp quyết định thẩm định kèm chữ ký số (.sig).");
-            ValidateReceiptFile(file);
+            ValidateReceiptFile(file, await MaxFileSizeMb(ct));
             if (!protection.Accepts(file.Content, signature, user))
                 throw new WorkflowException(400, "Chữ ký số của người thẩm định pháp lý không hợp lệ, chứng thư số hết hạn hoặc không khớp với tệp quyết định thẩm định.");
         }
@@ -683,20 +714,161 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     public async Task<CaseDto> CaseDetail(int user, int id, CancellationToken ct) { var c = await BeneficiaryCase(user, id, ct); return new(id, c.Assignment.AssetId, user, c.Status); }
     public async Task<DocumentContent> CaseDocument(int user, int id, int document, CancellationToken ct)
     {
-        var c = await BeneficiaryCase(user, id, ct); var d = c.Request.HandoverDocuments.SingleOrDefault(d => d.HandoverDocumentId == document) ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ."); return await Read(d.StoragePath, ct);
+        var c = await BeneficiaryCase(user, id, ct);
+        var d = c.Request.HandoverDocuments.SingleOrDefault(d => d.HandoverDocumentId == document) ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ.");
+        if (await workflow.HasOpenDisputeForAsset(c.Assignment.AssetId, ct))
+            throw new WorkflowException(409, "Tài sản đang có khiếu nại chưa được giải quyết, tạm thời không thể tải tài liệu.");
+        var content = await Read(d.StoragePath, ct);
+        Audit(user, "DownloadDocument", "HandoverDocument", d.HandoverDocumentId);
+        await repository.Save(ct);
+        return content;
     }
     public async Task<IReadOnlyList<DocumentDto>> CaseDocuments(int user, int id, CancellationToken ct) =>
         await EvidenceMetadata((await BeneficiaryCase(user, id, ct)).Request, ct);
+    public async Task<HandoverCertificateDto> CaseCertificate(int user, int id, CancellationToken ct)
+    {
+        var c = await BeneficiaryCase(user, id, ct);
+        var asset = c.Assignment.Asset;
+        var activeDocs = asset.AssetDocuments
+            .Where(d => d.Status == "Active")
+            .OrderBy(d => d.DocumentId)
+            .ToArray();
+
+        var documents = new List<CertificateDocumentDto>(activeDocs.Length);
+        foreach (var d in activeDocs)
+        {
+            try
+            {
+                var protectedDoc = await protection.Read(store, d.StoragePath, ct);
+                if (protectedDoc.Sha256 is null)
+                {
+                    documents.Add(new CertificateDocumentDto(d.FileName, null, null));
+                }
+                else
+                {
+                    var recomputed = DocumentProtection.ComputeSha256(protectedDoc.File.Content);
+                    var intact = string.Equals(recomputed, protectedDoc.Sha256, StringComparison.OrdinalIgnoreCase);
+                    documents.Add(new CertificateDocumentDto(d.FileName, protectedDoc.Sha256, intact));
+                }
+            }
+            catch (WorkflowException ex) when (ex.StatusCode == 409)
+            {
+                documents.Add(new CertificateDocumentDto(d.FileName, null, false));
+            }
+        }
+
+        static DateTime ToUtc(DateTime dt) => dt.Kind switch
+        {
+            DateTimeKind.Utc => dt,
+            DateTimeKind.Local => dt.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(dt, DateTimeKind.Utc)
+        };
+
+        var auditLogs = await workflow.HandoverHistoryAuditLogs(
+            c.RequestId,
+            c.Request.VaultId,
+            activeDocs.Select(d => d.DocumentId).ToArray(),
+            ct);
+
+        var history = new List<CertificateHistoryDto>();
+        var isDeadManTriggered = string.Equals(c.Request.RequestType, "DeadManSwitch", StringComparison.OrdinalIgnoreCase) &&
+            auditLogs.Any(a => a.EntityType == "DigitalVault" && a.EntityId == c.Request.VaultId && a.Action == "DeadManSwitchTriggered");
+
+        history.Add(isDeadManTriggered
+            ? new CertificateHistoryDto("Kích hoạt bàn giao tự động", "Hệ thống", ToUtc(c.Request.InitiatedAt))
+            : new CertificateHistoryDto("Khởi tạo yêu cầu bàn giao", c.Request.Vault.Owner?.FullName ?? "", ToUtc(c.Request.InitiatedAt)));
+
+        foreach (var log in auditLogs.Where(a => a.EntityType == "HandoverRequest" && a.EntityId == c.RequestId))
+        {
+            if (log.Action == "AcceptHandover")
+            {
+                history.Add(new CertificateHistoryDto(
+                    "Người thi hành tiếp nhận hồ sơ bàn giao",
+                    log.User?.FullName ?? c.Request.Executor?.FullName ?? "",
+                    ToUtc(log.Timestamp)));
+            }
+            else if (log.Action == "StartHandover")
+            {
+                history.Add(new CertificateHistoryDto(
+                    "Bắt đầu bàn giao tài sản",
+                    log.User?.FullName ?? c.Request.Executor?.FullName ?? "",
+                    ToUtc(log.Timestamp)));
+            }
+        }
+
+        foreach (var lv in c.Request.LegalVerifications)
+        {
+            history.Add(new CertificateHistoryDto(
+                "Gửi yêu cầu thẩm định pháp lý",
+                c.Request.Executor?.FullName ?? "",
+                ToUtc(lv.SubmittedAt)));
+
+            if (lv.ReviewedAt is { } reviewedAt)
+            {
+                var action = lv.Status switch
+                {
+                    "Approved" => "Thẩm định pháp lý chấp thuận",
+                    "Rejected" => "Thẩm định pháp lý từ chối",
+                    "Additional_Info" => "Thẩm định pháp lý yêu cầu bổ sung",
+                    _ => "Thẩm định pháp lý"
+                };
+                history.Add(new CertificateHistoryDto(action, lv.Verifier?.FullName ?? "", ToUtc(reviewedAt)));
+            }
+        }
+
+        var rawCompletedAt = c.CompletedAt ?? c.Request.CompletedAt;
+        if (rawCompletedAt is { } completedAt)
+        {
+            history.Add(new CertificateHistoryDto(
+                "Hoàn tất bàn giao tài sản",
+                c.Request.Executor?.FullName ?? "",
+                ToUtc(completedAt)));
+        }
+
+        foreach (var receipt in c.BeneficiaryReceipts)
+        {
+            history.Add(new CertificateHistoryDto(
+                "Người thụ hưởng xác nhận đã nhận tài sản",
+                c.Assignment.Beneficiary?.FullName ?? "",
+                ToUtc(receipt.ConfirmedAt)));
+        }
+
+        foreach (var dl in auditLogs.Where(a => a.EntityType == "AssetDocument" && a.Action == "DownloadDocument"))
+        {
+            history.Add(new CertificateHistoryDto(
+                "Xem/Tải tài liệu tài sản",
+                dl.User?.FullName ?? "",
+                ToUtc(dl.Timestamp)));
+        }
+
+        var orderedHistory = history.OrderBy(h => h.At).ToArray();
+        var receivedAt = c.BeneficiaryReceipts
+            .OrderByDescending(r => r.ConfirmedAt)
+            .Select(r => (DateTime?)ToUtc(r.ConfirmedAt))
+            .FirstOrDefault();
+
+        Audit(user, "ViewHandoverCertificate", "HandoverCase", id);
+        await repository.Save(ct);
+
+        return new HandoverCertificateDto(
+            id,
+            asset.AssetName,
+            c.Assignment.Beneficiary?.FullName ?? "",
+            rawCompletedAt is null ? null : ToUtc(rawCompletedAt.Value),
+            receivedAt,
+            documents,
+            orderedHistory);
+    }
     public async Task<ReceiptDto> Receipt(int user, int id, CancellationToken ct)
     {
         var c = await BeneficiaryCase(user, id, ct);
         return Map(c.BeneficiaryReceipts.SingleOrDefault(r => r.BeneficiaryId == user) ?? throw new WorkflowException(404, "Không tìm thấy biên nhận."));
     }
-    private static void ValidateReceiptFile(UploadFile file)
+    private static void ValidateReceiptFile(UploadFile file, int maxMb)
     {
-        if (file.Content.Length > 10 * 1024 * 1024) throw new WorkflowException(413, "Tệp vượt quá 10 MB.");
+        if (file.Content.Length > (long)maxMb * 1024 * 1024) throw new WorkflowException(413, $"Tệp vượt quá {maxMb} MB.");
         if (file.Content.Length == 0 || string.IsNullOrWhiteSpace(file.FileName) || file.FileName.Length > 255 || file.FileName is "." or ".." || file.FileName.Any(char.IsControl) || file.FileName.IndexOfAny(new[] { '/', '\\', '\0' }) >= 0)
-            throw new WorkflowException(400, "Cần tệp có nội dung, tối đa 10 MB và tên tệp hợp lệ.");
+            throw new WorkflowException(400, $"Cần tệp có nội dung, tối đa {maxMb} MB và tên tệp hợp lệ.");
         if (file.FileType.Length > 50 || !new[] { "application/pdf", "image/png", "image/jpeg", "text/plain" }.Contains(file.FileType))
             throw new WorkflowException(400, "Chỉ hỗ trợ tệp PDF, PNG, JPEG và văn bản thuần.");
         var bytes = file.Content;
@@ -717,8 +889,10 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     public async Task<ReceiptDto> ConfirmReceipt(int user, int id, ReceiptInput input, UploadFile file, byte[]? signature, CancellationToken ct)
     {
         Validate(input); var c = await BeneficiaryCase(user, id, ct);
+        if (await workflow.HasOpenDisputeForAsset(c.Assignment.AssetId, ct))
+            throw new WorkflowException(409, "Tài sản đang có khiếu nại chưa được giải quyết, tạm thời không thể xác nhận nhận di sản.");
         if (c.Status != "Completed" || c.Request.Status != "Completed" || c.BeneficiaryReceipts.Any()) throw new WorkflowException(409, "Chỉ xác nhận được hồ sơ đã hoàn tất và chưa nhận.");
-        ValidateReceiptFile(file);
+        ValidateReceiptFile(file, await MaxFileSizeMb(ct));
         if (!protection.Accepts(file.Content, signature, user))
             throw new WorkflowException(400, "Chữ ký số không hợp lệ, chứng thư số hết hạn hoặc không khớp với tệp biên nhận.");
         var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature, "BeneficiaryReceipt"));
@@ -752,7 +926,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         var (title, message) = n.Title switch
         {
             "Beneficiary designated" => ("Bạn đã được chỉ định làm người thụ hưởng", "Một chủ sở hữu kho di sản đã chỉ định bạn làm người thụ hưởng tài sản số. Quyền truy cập sẽ được mở sau khi hồ sơ bàn giao được duyệt pháp lý và xác thực danh tính."),
-            "Allocation changed" => ("Tỷ lệ phân bổ tài sản đã thay đổi", "Chủ sở hữu kho đã cập nhật hoặc thu hồi tỷ lệ phân bổ tài sản số của bạn."),
+            "Allocation changed" => ("Thông tin đồng sở hữu tài sản đã thay đổi", "Chủ sở hữu kho đã cập nhật mối quan hệ hoặc thu hồi quyền thừa kế tài sản số của bạn."),
             "Vault assigned" => ("Kho được giao cho Executor", "Một chủ sở hữu đã phân công bạn làm Người thi hành cho kho di sản. Vui lòng kiểm tra danh sách phân công để xử lý quy trình bàn giao khi cần."),
             "Vault assignment revoked" => ("Phân công Executor đã bị thu hồi", "Phân công Executor của bạn với kho này đã bị thu hồi."),
             "Handover assigned" => ("Có hồ sơ bàn giao mới được giao cho bạn", "Một hồ sơ bàn giao di sản đã được giao cho bạn xử lý."),
@@ -769,5 +943,161 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     public async Task ReadNotification(int user, int id, CancellationToken ct)
     {
         var n = await workflow.Notification(user, id, ct) ?? throw new WorkflowException(404, "Không tìm thấy thông báo."); n.IsRead = true; await repository.Save(ct);
+    }
+
+    private Task<int> DisputeReviewDaysAsync(CancellationToken ct)
+        => settings?.GetIntAsync(SystemSettingKeys.DisputeReviewDays, 7, ct) ?? Task.FromResult(7);
+
+    private static DateTime NormalizeUtc(DateTime dt) => dt.Kind switch
+    {
+        DateTimeKind.Utc => dt,
+        DateTimeKind.Local => dt.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(dt, DateTimeKind.Utc)
+    };
+
+    private static DisputeDto MapDispute(Dispute d, int reviewDays)
+    {
+        var createdAt = NormalizeUtc(d.CreatedAt);
+        var dueAt = createdAt.AddDays(reviewDays);
+        var activeAssignments = d.Asset.BeneficiaryAssignments
+            .Where(b => b.Status == "Active")
+            .ToArray();
+        var raiserAssignment = activeAssignments.FirstOrDefault(b => b.BeneficiaryId == d.RaisedBy)
+            ?? d.Asset.BeneficiaryAssignments
+                .OrderByDescending(b => b.UpdatedAt)
+                .FirstOrDefault(b => b.BeneficiaryId == d.RaisedBy);
+        var relationship = raiserAssignment?.Relationship ?? "Other";
+        var tier = RelationshipHelper.GetTier(relationship);
+        var coOwners = activeAssignments
+            .OrderBy(b => RelationshipHelper.GetTier(b.Relationship))
+            .ThenBy(b => b.AssignmentId)
+            .Select(b => new DisputeCoOwnerDto(
+                b.Beneficiary.FullName,
+                b.Relationship,
+                RelationshipHelper.GetTier(b.Relationship)))
+            .ToArray();
+
+        return new DisputeDto(
+            d.DisputeId,
+            d.RequestId,
+            d.AssetId,
+            d.Asset.AssetName,
+            d.RaisedByNavigation.FullName,
+            relationship,
+            tier,
+            d.Reason,
+            d.Status,
+            d.Resolution,
+            createdAt,
+            dueAt,
+            coOwners);
+    }
+
+    public async Task<DisputeDto> CreateDispute(int user, int handoverId, CreateDisputeInput input, CancellationToken ct)
+    {
+        var c = await BeneficiaryCase(user, handoverId, ct);
+        if (c.Assignment.BeneficiaryId != user || c.Assignment.Status != "Active")
+            throw new WorkflowException(403, "Chỉ người thụ hưởng hợp lệ của tài sản mới được tạo khiếu nại.");
+
+        Validate(input);
+        var reason = input.Reason?.Trim() ?? "";
+        if (string.IsNullOrEmpty(reason) || reason.Length > 2000)
+            throw new WorkflowException(400, "Vui lòng nhập lý do khiếu nại (tối đa 2000 ký tự).");
+
+        var assetId = c.Assignment.AssetId;
+        if (await workflow.HasOpenDisputeByUserOnAsset(assetId, user, ct))
+            throw new WorkflowException(409, "Bạn đã có một khiếu nại đang mở cho tài sản này.");
+
+        var reviewDays = await DisputeReviewDaysAsync(ct);
+        var now = DateTime.UtcNow;
+        c.Assignment.Asset.UpdatedAt = RecordVersion.Next(c.Assignment.Asset.UpdatedAt);
+
+        var dispute = new Dispute
+        {
+            RequestId = c.RequestId,
+            AssetId = assetId,
+            RaisedBy = user,
+            Reason = reason,
+            Status = "Open",
+            CreatedAt = now
+        };
+        workflow.AddDispute(dispute);
+        await repository.Save(ct);
+
+        Audit(user, "CreateDispute", "Dispute", dispute.DisputeId);
+        foreach (var verifierId in c.Request.LegalVerifications.Select(v => v.VerifierId).Distinct())
+        {
+            Notify(verifierId, "Dispute", "Có khiếu nại mới cần xem xét", $"Tài sản '{c.Assignment.Asset.AssetName}' có khiếu nại mới từ người thụ hưởng.");
+        }
+        await repository.Save(ct);
+
+        var saved = await workflow.DisputeGraph(dispute.DisputeId, ct)
+            ?? throw new WorkflowException(404, "Không tìm thấy khiếu nại.");
+        return MapDispute(saved, reviewDays);
+    }
+
+    public async Task<IReadOnlyList<DisputeDto>> CaseDisputes(int user, int handoverId, CancellationToken ct)
+    {
+        var c = await BeneficiaryCase(user, handoverId, ct);
+        var reviewDays = await DisputeReviewDaysAsync(ct);
+        var disputes = await workflow.AssetDisputes(c.Assignment.AssetId, ct);
+        return disputes.Select(d => MapDispute(d, reviewDays)).ToArray();
+    }
+
+    public async Task<IReadOnlyList<DisputeDto>> LegalDisputes(int user, string? status, CancellationToken ct)
+    {
+        await Require(user, ct, VaultService.VerifierRole);
+        if (status is not null && status is not ("Open" or "Resolved" or "Rejected"))
+            throw new WorkflowException(400, "Trạng thái khiếu nại dùng để lọc không hợp lệ.");
+
+        var reviewDays = await DisputeReviewDaysAsync(ct);
+        var disputes = await workflow.LegalDisputes(user, status, ct);
+        return disputes.Select(d => MapDispute(d, reviewDays)).ToArray();
+    }
+
+    public async Task<DisputeDto> ResolveDispute(int user, int disputeId, ResolveDisputeInput input, CancellationToken ct)
+    {
+        await Require(user, ct, VaultService.VerifierRole);
+        Validate(input);
+        if (input.Status is not ("Resolved" or "Rejected"))
+            throw new WorkflowException(400, "Trạng thái xử lý khiếu nại phải là Resolved hoặc Rejected.");
+        var resolution = input.Resolution?.Trim() ?? "";
+        if (string.IsNullOrEmpty(resolution) || resolution.Length > 2000)
+            throw new WorkflowException(400, "Vui lòng nhập kết quả xử lý khiếu nại (tối đa 2000 ký tự).");
+
+        var d = await workflow.DisputeGraph(disputeId, ct)
+            ?? throw new WorkflowException(404, "Không tìm thấy khiếu nại.");
+
+        if (!d.Request.LegalVerifications.Any(v => v.VerifierId == user))
+            throw new WorkflowException(404, "Không tìm thấy khiếu nại thuộc hồ sơ thẩm định được phân công.");
+
+        if (d.Request.ExecutorId == user || d.Request.Vault.OwnerId == user ||
+            d.Request.HandoverCases.Any(c => c.Assignment.BeneficiaryId == user))
+            throw new WorkflowException(403, "Người thẩm định có liên quan đến hồ sơ nên không được xử lý khiếu nại.");
+
+        if (d.Status != "Open")
+            throw new WorkflowException(409, "Khiếu nại này đã được xử lý trước đó.");
+
+        var now = DateTime.UtcNow;
+        d.Status = input.Status;
+        d.Resolution = resolution;
+        d.ResolvedBy = user;
+        d.ResolvedAt = now;
+
+        Audit(user, "ResolveDispute", "Dispute", disputeId);
+        var resultLabel = d.Status == "Resolved" ? "được chấp nhận" : "bị bác bỏ";
+        var notifyUsers = d.Asset.BeneficiaryAssignments
+            .Where(b => b.Status == "Active")
+            .Select(b => b.BeneficiaryId)
+            .Append(d.RaisedBy)
+            .Distinct();
+        foreach (var targetUserId in notifyUsers)
+        {
+            Notify(targetUserId, "Dispute", "Khiếu nại đã được xử lý", $"Khiếu nại đối với tài sản '{d.Asset.AssetName}' đã {resultLabel}: {d.Resolution}");
+        }
+
+        await repository.Save(ct);
+        var reviewDays = await DisputeReviewDaysAsync(ct);
+        return MapDispute(d, reviewDays);
     }
 }

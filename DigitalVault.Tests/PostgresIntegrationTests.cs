@@ -100,6 +100,8 @@ static class PostgresIntegrationTests
         check(roles == 5, "postgres seeds the five system roles");
         check(await Scalar(database, "SELECT count(*) FROM \"USERS\" WHERE \"Email\" = 'admin@DigitalVault.com'") == 1, "postgres seeds the bootstrap admin");
         check(await Scalar(database, "SELECT count(*) FROM \"SUBSCRIPTION_PLANS\" WHERE \"Price\" = 0") == 1, "postgres seeds the free plan");
+        check(await Scalar(database, "SELECT count(*) FROM \"ASSET_TYPES\" WHERE \"IsActive\" = true") == 7, "postgres seeds the 7 active asset types");
+        check(await Scalar(database, "SELECT count(*) FROM \"SYSTEM_SETTINGS\"") == 5, "postgres seeds the 5 default system settings");
     }
 
     private static async Task DatabaseDefaultsAndTimestamps(Action<bool, string> check, TempDatabase database)

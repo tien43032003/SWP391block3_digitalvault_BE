@@ -4,6 +4,8 @@ using System.Net.Mail;
 using System.Security.Cryptography;
 using System.Text;
 using DigitalVault.BLL.DTOs;
+using DigitalVault.BLL.Services;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 namespace DigitalVault.BLL.Security;
 
@@ -18,16 +20,20 @@ public sealed class MailOptions
 public interface IOtpSender
 {
     Task Send(string email, string code, CancellationToken ct);
+    Task Send(string email, string code, int expiryMinutes, CancellationToken ct) => Send(email, code, ct);
     Task SendEmail(string email, string subject, string body, CancellationToken ct); // BỔ SUNG
 }
 public sealed class SmtpOtpSender(MailOptions options, ILogger<SmtpOtpSender>? logger = null) : IOtpSender
 {
-    public async Task Send(string email, string code, CancellationToken ct)
+    public Task Send(string email, string code, CancellationToken ct)
+        => Send(email, code, 5, ct);
+
+    public async Task Send(string email, string code, int expiryMinutes, CancellationToken ct)
     {
         await SendEmail(
             email,
             "DigitalVault identity verification",
-            $"Your code is {code}. It expires in 5 minutes. Do not share this code.",
+            $"Your code is {code}. It expires in {expiryMinutes} minutes. Do not share this code.",
             ct
         );
     }
@@ -65,7 +71,7 @@ public sealed class SmtpOtpSender(MailOptions options, ILogger<SmtpOtpSender>? l
     }
 }
 public sealed record OtpChallenge(string ChallengeId, DateTime ExpiresAt);
-public sealed class OtpService(IOtpSender sender)
+public sealed class OtpService(IOtpSender sender, IServiceScopeFactory? scopeFactory = null)
 {
     private sealed class State(int user, string session, byte[] hash, DateTime expires)
     {
@@ -81,6 +87,7 @@ public sealed class OtpService(IOtpSender sender)
     private readonly SemaphoreSlim sendLock = new(1, 1);
     public async Task<OtpChallenge> Request(int user, string session, string email, CancellationToken ct)
     {
+        var expiryMinutes = await SystemSettingsScopeReader.GetIntAsync(scopeFactory, SystemSettingKeys.OtpExpiryMinutes, 5, ct);
         await sendLock.WaitAsync(ct);
         try
         {
@@ -90,8 +97,8 @@ public sealed class OtpService(IOtpSender sender)
             foreach (var entry in sent.Where(x => x.Value <= now.AddMinutes(-1)).ToArray()) sent.TryRemove(entry.Key, out _);
             if (sent.ContainsKey(user)) throw new WorkflowException(429, "Wait 60 seconds before requesting another OTP.");
             var code = RandomNumberGenerator.GetInt32(1000000).ToString("D6");
-            var id = Guid.NewGuid().ToString("N"); var expires = now.AddMinutes(5);
-            await sender.Send(email, code, ct);
+            var id = Guid.NewGuid().ToString("N"); var expires = now.AddMinutes(expiryMinutes);
+            await sender.Send(email, code, expiryMinutes, ct);
             foreach (var entry in challenges.Where(x => x.Value.User == user).ToArray()) challenges.TryRemove(entry.Key, out _);
             challenges[id] = new State(user, session, SHA256.HashData(Encoding.UTF8.GetBytes(id + code)), expires);
             sent[user] = now; verified.TryRemove(session, out _);

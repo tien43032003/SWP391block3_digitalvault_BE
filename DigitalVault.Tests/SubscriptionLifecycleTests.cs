@@ -224,6 +224,7 @@ public static class SubscriptionLifecycleTests
             builder.Services.AddScoped<IVaultRepository, VaultRepository>();
             builder.Services.AddScoped<IPaymentRepository, PaymentRepository>();
             builder.Services.AddScoped<IWorkflowRepository, WorkflowRepository>();
+            builder.Services.AddScoped<ISystemSettingsService, SystemSettingsService>();
             builder.Services.AddScoped<IdentityService>();
             builder.Services.AddScoped<VaultService>();
             builder.Services.AddScoped<ManagementService>();
