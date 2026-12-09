@@ -38,6 +38,12 @@ public interface IWorkflowRepository
     Task<List<HandoverCase>> BeneficiaryCases(int user, int page, int size, CancellationToken ct);
     Task<HandoverCase?> Case(int id, CancellationToken ct);
     Task<List<AuditLog>> HandoverHistoryAuditLogs(int requestId, int vaultId, int[] assetDocumentIds, CancellationToken ct);
+    Task<bool> HasOpenDisputeForAsset(int assetId, CancellationToken ct);
+    Task<bool> HasOpenDisputeByUserOnAsset(int assetId, int userId, CancellationToken ct);
+    Task<List<Dispute>> AssetDisputes(int assetId, CancellationToken ct);
+    Task<List<Dispute>> LegalDisputes(int verifierUserId, string? status, CancellationToken ct);
+    Task<Dispute?> DisputeGraph(int disputeId, CancellationToken ct);
+    void AddDispute(Dispute dispute);
     Task<List<Notification>> Notifications(int user, int page, int size, CancellationToken ct);
     Task<Notification?> Notification(int user, int id, CancellationToken ct);
     Task<List<ExecutorAssignment>> ExecutorAssignments(int user, CancellationToken ct);
@@ -288,4 +294,52 @@ public sealed class WorkflowRepository(DigitalVaultDbContext db) : IWorkflowRepo
             .ToListAsync(ct);
     public Task<List<Notification>> Notifications(int user, int page, int size, CancellationToken ct) => db.Notifications.Where(n => n.UserId == user).OrderByDescending(n => n.NotificationId).Skip((page - 1) * size).Take(size).ToListAsync(ct);
     public Task<Notification?> Notification(int user, int id, CancellationToken ct) => db.Notifications.SingleOrDefaultAsync(n => n.UserId == user && n.NotificationId == id, ct);
+
+    public Task<bool> HasOpenDisputeForAsset(int assetId, CancellationToken ct) =>
+        db.Disputes.AsNoTracking().AnyAsync(d => d.AssetId == assetId && d.Status == "Open", ct);
+
+    public Task<bool> HasOpenDisputeByUserOnAsset(int assetId, int userId, CancellationToken ct) =>
+        db.Disputes.AsNoTracking().AnyAsync(d => d.AssetId == assetId && d.RaisedBy == userId && d.Status == "Open", ct);
+
+    private IQueryable<Dispute> DisputeQuery => db.Disputes
+        .Include(d => d.RaisedByNavigation)
+        .Include(d => d.ResolvedByNavigation)
+        .Include(d => d.Asset).ThenInclude(a => a.BeneficiaryAssignments).ThenInclude(b => b.Beneficiary)
+        .Include(d => d.Request).ThenInclude(r => r.Vault)
+        .Include(d => d.Request).ThenInclude(r => r.LegalVerifications)
+        .Include(d => d.Request).ThenInclude(r => r.HandoverCases).ThenInclude(c => c.Assignment)
+        .AsSplitQuery();
+
+    public Task<List<Dispute>> AssetDisputes(int assetId, CancellationToken ct) =>
+        DisputeQuery.AsNoTracking()
+            .Where(d => d.AssetId == assetId)
+            .OrderByDescending(d => d.CreatedAt)
+            .ThenByDescending(d => d.DisputeId)
+            .ToListAsync(ct);
+
+    public Task<List<Dispute>> LegalDisputes(int verifierUserId, string? status, CancellationToken ct)
+    {
+        var query = DisputeQuery.AsNoTracking()
+            .Where(d =>
+                d.Request.LegalVerifications.Any(v => v.VerifierId == verifierUserId) &&
+                d.Request.Vault.OwnerId != verifierUserId &&
+                d.Request.ExecutorId != verifierUserId &&
+                !d.Request.HandoverCases.Any(c => c.Assignment.BeneficiaryId == verifierUserId));
+
+        if (status is not null)
+        {
+            query = query.Where(d => d.Status == status);
+        }
+
+        return query
+            .OrderBy(d => d.Status == "Open" ? 0 : 1)
+            .ThenByDescending(d => d.CreatedAt)
+            .ThenByDescending(d => d.DisputeId)
+            .ToListAsync(ct);
+    }
+
+    public Task<Dispute?> DisputeGraph(int disputeId, CancellationToken ct) =>
+        DisputeQuery.SingleOrDefaultAsync(d => d.DisputeId == disputeId, ct);
+
+    public void AddDispute(Dispute dispute) => db.Disputes.Add(dispute);
 }

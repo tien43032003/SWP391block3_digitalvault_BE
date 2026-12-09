@@ -170,6 +170,7 @@ await AssetTypeTests.Run(Check);
 await MemoryGardenTests.Run(Check);
 await SystemSettingsTests.Run(Check);
 await HandoverCertificateTests.Run(Check);
+await DisputeTests.Run(Check);
 await DbInitializerTests.Run(Check);
 await SubscriptionLifecycleTests.Run(Check);
 try { await JwtWorkflowTests.Run(Check); }

@@ -517,6 +517,8 @@ public sealed class VaultService(
         await InheritedAsset(user, asset, ct);
         var a = await repository.Asset(asset, ct) ?? throw new WorkflowException(404, "Không tìm thấy tài sản.");
         var d = a.AssetDocuments.SingleOrDefault(x => x.DocumentId == document && x.Status == "Active") ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ đã bàn giao.");
+        if (workflow is not null && await workflow.HasOpenDisputeForAsset(asset, ct))
+            throw new WorkflowException(409, "Tài sản đang có khiếu nại chưa được giải quyết, tạm thời không thể tải tài liệu.");
         var content = await Read(d.StoragePath, ct);
         Audit(user, "DownloadDocument", "AssetDocument", d.DocumentId, "Success");
         await repository.Save(ct);

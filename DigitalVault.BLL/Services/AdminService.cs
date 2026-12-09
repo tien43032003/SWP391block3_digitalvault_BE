@@ -777,6 +777,8 @@ public sealed class AdminService(IVaultRepository repository, ISystemSettingsSer
         ["CompleteHandover"] = "Hoàn tất bàn giao",
         ["ConfirmReceipt"] = "Xác nhận nhận di sản",
         ["ViewHandoverCertificate"] = "Xem chứng thư bàn giao",
+        ["CreateDispute"] = "Tạo khiếu nại thừa kế",
+        ["ResolveDispute"] = "Giải quyết khiếu nại thừa kế",
 
         // Gói dịch vụ & Quản trị hệ thống
         ["CreateSubscriptionPlan"] = "Tạo gói dịch vụ",
@@ -819,6 +821,7 @@ public sealed class AdminService(IVaultRepository repository, ISystemSettingsSer
         "HandoverRequest" => "Đơn bàn giao",
         "LegalVerification" => "Thẩm định pháp lý",
         "HandoverCase" => "Hồ sơ thừa kế",
+        "Dispute" => "Khiếu nại",
         "SubscriptionPlan" => "Gói dịch vụ",
         "SystemConfig" => "Cấu hình hệ thống",
         "SystemSetting" => "Thông số hệ thống",

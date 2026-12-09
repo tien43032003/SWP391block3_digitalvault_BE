@@ -7,6 +7,7 @@ public partial class DigitalVaultDbContext
 {
     public virtual DbSet<AssetType> AssetTypes => Set<AssetType>();
     public virtual DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
+    public virtual DbSet<Dispute> Disputes => Set<Dispute>();
 
     private static void ConfigureAssetTypes(ModelBuilder modelBuilder)
     {
@@ -55,6 +56,53 @@ public partial class DigitalVaultDbContext
                 .HasForeignKey(d => d.UpdatedBy)
                 .OnDelete(DeleteBehavior.SetNull)
                 .HasConstraintName("FK_SystemSettings_Users");
+        });
+    }
+
+    private static void ConfigureDisputes(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Dispute>(entity =>
+        {
+            entity.ToTable("DISPUTES");
+            entity.HasKey(e => e.DisputeId);
+            entity.HasIndex(e => e.RequestId).HasDatabaseName("IX_DISPUTES_RequestId");
+            entity.Property(e => e.Reason)
+                .IsRequired()
+                .HasMaxLength(2000);
+            entity.Property(e => e.Status)
+                .IsRequired()
+                .HasMaxLength(20)
+                .IsUnicode(false)
+                .HasDefaultValue("Open")
+                .IsConcurrencyToken();
+            entity.Property(e => e.Resolution)
+                .HasMaxLength(2000);
+            entity.Property(e => e.CreatedAt)
+                .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+            entity.HasOne(d => d.Request)
+                .WithMany()
+                .HasForeignKey(d => d.RequestId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("FK_Disputes_HandoverRequests");
+
+            entity.HasOne(d => d.Asset)
+                .WithMany()
+                .HasForeignKey(d => d.AssetId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("FK_Disputes_DigitalAssets");
+
+            entity.HasOne(d => d.RaisedByNavigation)
+                .WithMany()
+                .HasForeignKey(d => d.RaisedBy)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("FK_Disputes_RaisedByUsers");
+
+            entity.HasOne(d => d.ResolvedByNavigation)
+                .WithMany()
+                .HasForeignKey(d => d.ResolvedBy)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("FK_Disputes_ResolvedByUsers");
         });
     }
 }

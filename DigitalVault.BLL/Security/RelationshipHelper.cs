@@ -33,4 +33,12 @@ public static class RelationshipHelper
 
         throw new WorkflowException(400, "Mối quan hệ không hợp lệ. Các giá trị hợp lệ: Spouse, Parent, Child, Grandparent, Sibling, Grandchild, GreatGrandparent, UncleAunt, NieceNephew, Other.");
     }
+
+    public static int GetTier(string? relationship) => relationship switch
+    {
+        "Spouse" or "Parent" or "Child" => 1,
+        "Grandparent" or "Sibling" or "Grandchild" => 2,
+        "GreatGrandparent" or "UncleAunt" or "NieceNephew" => 3,
+        _ => 4
+    };
 }

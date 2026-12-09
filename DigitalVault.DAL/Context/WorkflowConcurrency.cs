@@ -10,6 +10,7 @@ public partial class DigitalVaultDbContext
         ConfigureStoredDocuments(modelBuilder);
         ConfigureAssetTypes(modelBuilder);
         ConfigureSystemSettings(modelBuilder);
+        ConfigureDisputes(modelBuilder);
         modelBuilder.Entity<BeneficiaryAssignment>()
             .Property(x => x.Relationship)
             .HasMaxLength(20)

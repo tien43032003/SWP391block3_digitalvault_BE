@@ -386,6 +386,8 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     {
         var a = await Asset(user, asset, ct);
         var d = a.AssetDocuments.SingleOrDefault(d => d.DocumentId == document && d.Status != "Revoked") ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ.");
+        if (await workflow.HasOpenDisputeForAsset(asset, ct))
+            throw new WorkflowException(409, "Tài sản đang có khiếu nại chưa được giải quyết, tạm thời không thể tải tài liệu.");
         var content = await Read(d.StoragePath, ct);
         Audit(user, "DownloadDocument", "AssetDocument", d.DocumentId);
         await repository.Save(ct);
@@ -714,6 +716,8 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     {
         var c = await BeneficiaryCase(user, id, ct);
         var d = c.Request.HandoverDocuments.SingleOrDefault(d => d.HandoverDocumentId == document) ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ.");
+        if (await workflow.HasOpenDisputeForAsset(c.Assignment.AssetId, ct))
+            throw new WorkflowException(409, "Tài sản đang có khiếu nại chưa được giải quyết, tạm thời không thể tải tài liệu.");
         var content = await Read(d.StoragePath, ct);
         Audit(user, "DownloadDocument", "HandoverDocument", d.HandoverDocumentId);
         await repository.Save(ct);
@@ -885,6 +889,8 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     public async Task<ReceiptDto> ConfirmReceipt(int user, int id, ReceiptInput input, UploadFile file, byte[]? signature, CancellationToken ct)
     {
         Validate(input); var c = await BeneficiaryCase(user, id, ct);
+        if (await workflow.HasOpenDisputeForAsset(c.Assignment.AssetId, ct))
+            throw new WorkflowException(409, "Tài sản đang có khiếu nại chưa được giải quyết, tạm thời không thể xác nhận nhận di sản.");
         if (c.Status != "Completed" || c.Request.Status != "Completed" || c.BeneficiaryReceipts.Any()) throw new WorkflowException(409, "Chỉ xác nhận được hồ sơ đã hoàn tất và chưa nhận.");
         ValidateReceiptFile(file, await MaxFileSizeMb(ct));
         if (!protection.Accepts(file.Content, signature, user))
@@ -937,5 +943,161 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     public async Task ReadNotification(int user, int id, CancellationToken ct)
     {
         var n = await workflow.Notification(user, id, ct) ?? throw new WorkflowException(404, "Không tìm thấy thông báo."); n.IsRead = true; await repository.Save(ct);
+    }
+
+    private Task<int> DisputeReviewDaysAsync(CancellationToken ct)
+        => settings?.GetIntAsync(SystemSettingKeys.DisputeReviewDays, 7, ct) ?? Task.FromResult(7);
+
+    private static DateTime NormalizeUtc(DateTime dt) => dt.Kind switch
+    {
+        DateTimeKind.Utc => dt,
+        DateTimeKind.Local => dt.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(dt, DateTimeKind.Utc)
+    };
+
+    private static DisputeDto MapDispute(Dispute d, int reviewDays)
+    {
+        var createdAt = NormalizeUtc(d.CreatedAt);
+        var dueAt = createdAt.AddDays(reviewDays);
+        var activeAssignments = d.Asset.BeneficiaryAssignments
+            .Where(b => b.Status == "Active")
+            .ToArray();
+        var raiserAssignment = activeAssignments.FirstOrDefault(b => b.BeneficiaryId == d.RaisedBy)
+            ?? d.Asset.BeneficiaryAssignments
+                .OrderByDescending(b => b.UpdatedAt)
+                .FirstOrDefault(b => b.BeneficiaryId == d.RaisedBy);
+        var relationship = raiserAssignment?.Relationship ?? "Other";
+        var tier = RelationshipHelper.GetTier(relationship);
+        var coOwners = activeAssignments
+            .OrderBy(b => RelationshipHelper.GetTier(b.Relationship))
+            .ThenBy(b => b.AssignmentId)
+            .Select(b => new DisputeCoOwnerDto(
+                b.Beneficiary.FullName,
+                b.Relationship,
+                RelationshipHelper.GetTier(b.Relationship)))
+            .ToArray();
+
+        return new DisputeDto(
+            d.DisputeId,
+            d.RequestId,
+            d.AssetId,
+            d.Asset.AssetName,
+            d.RaisedByNavigation.FullName,
+            relationship,
+            tier,
+            d.Reason,
+            d.Status,
+            d.Resolution,
+            createdAt,
+            dueAt,
+            coOwners);
+    }
+
+    public async Task<DisputeDto> CreateDispute(int user, int handoverId, CreateDisputeInput input, CancellationToken ct)
+    {
+        var c = await BeneficiaryCase(user, handoverId, ct);
+        if (c.Assignment.BeneficiaryId != user || c.Assignment.Status != "Active")
+            throw new WorkflowException(403, "Chỉ người thụ hưởng hợp lệ của tài sản mới được tạo khiếu nại.");
+
+        Validate(input);
+        var reason = input.Reason?.Trim() ?? "";
+        if (string.IsNullOrEmpty(reason) || reason.Length > 2000)
+            throw new WorkflowException(400, "Vui lòng nhập lý do khiếu nại (tối đa 2000 ký tự).");
+
+        var assetId = c.Assignment.AssetId;
+        if (await workflow.HasOpenDisputeByUserOnAsset(assetId, user, ct))
+            throw new WorkflowException(409, "Bạn đã có một khiếu nại đang mở cho tài sản này.");
+
+        var reviewDays = await DisputeReviewDaysAsync(ct);
+        var now = DateTime.UtcNow;
+        c.Assignment.Asset.UpdatedAt = RecordVersion.Next(c.Assignment.Asset.UpdatedAt);
+
+        var dispute = new Dispute
+        {
+            RequestId = c.RequestId,
+            AssetId = assetId,
+            RaisedBy = user,
+            Reason = reason,
+            Status = "Open",
+            CreatedAt = now
+        };
+        workflow.AddDispute(dispute);
+        await repository.Save(ct);
+
+        Audit(user, "CreateDispute", "Dispute", dispute.DisputeId);
+        foreach (var verifierId in c.Request.LegalVerifications.Select(v => v.VerifierId).Distinct())
+        {
+            Notify(verifierId, "Dispute", "Có khiếu nại mới cần xem xét", $"Tài sản '{c.Assignment.Asset.AssetName}' có khiếu nại mới từ người thụ hưởng.");
+        }
+        await repository.Save(ct);
+
+        var saved = await workflow.DisputeGraph(dispute.DisputeId, ct)
+            ?? throw new WorkflowException(404, "Không tìm thấy khiếu nại.");
+        return MapDispute(saved, reviewDays);
+    }
+
+    public async Task<IReadOnlyList<DisputeDto>> CaseDisputes(int user, int handoverId, CancellationToken ct)
+    {
+        var c = await BeneficiaryCase(user, handoverId, ct);
+        var reviewDays = await DisputeReviewDaysAsync(ct);
+        var disputes = await workflow.AssetDisputes(c.Assignment.AssetId, ct);
+        return disputes.Select(d => MapDispute(d, reviewDays)).ToArray();
+    }
+
+    public async Task<IReadOnlyList<DisputeDto>> LegalDisputes(int user, string? status, CancellationToken ct)
+    {
+        await Require(user, ct, VaultService.VerifierRole);
+        if (status is not null && status is not ("Open" or "Resolved" or "Rejected"))
+            throw new WorkflowException(400, "Trạng thái khiếu nại dùng để lọc không hợp lệ.");
+
+        var reviewDays = await DisputeReviewDaysAsync(ct);
+        var disputes = await workflow.LegalDisputes(user, status, ct);
+        return disputes.Select(d => MapDispute(d, reviewDays)).ToArray();
+    }
+
+    public async Task<DisputeDto> ResolveDispute(int user, int disputeId, ResolveDisputeInput input, CancellationToken ct)
+    {
+        await Require(user, ct, VaultService.VerifierRole);
+        Validate(input);
+        if (input.Status is not ("Resolved" or "Rejected"))
+            throw new WorkflowException(400, "Trạng thái xử lý khiếu nại phải là Resolved hoặc Rejected.");
+        var resolution = input.Resolution?.Trim() ?? "";
+        if (string.IsNullOrEmpty(resolution) || resolution.Length > 2000)
+            throw new WorkflowException(400, "Vui lòng nhập kết quả xử lý khiếu nại (tối đa 2000 ký tự).");
+
+        var d = await workflow.DisputeGraph(disputeId, ct)
+            ?? throw new WorkflowException(404, "Không tìm thấy khiếu nại.");
+
+        if (!d.Request.LegalVerifications.Any(v => v.VerifierId == user))
+            throw new WorkflowException(404, "Không tìm thấy khiếu nại thuộc hồ sơ thẩm định được phân công.");
+
+        if (d.Request.ExecutorId == user || d.Request.Vault.OwnerId == user ||
+            d.Request.HandoverCases.Any(c => c.Assignment.BeneficiaryId == user))
+            throw new WorkflowException(403, "Người thẩm định có liên quan đến hồ sơ nên không được xử lý khiếu nại.");
+
+        if (d.Status != "Open")
+            throw new WorkflowException(409, "Khiếu nại này đã được xử lý trước đó.");
+
+        var now = DateTime.UtcNow;
+        d.Status = input.Status;
+        d.Resolution = resolution;
+        d.ResolvedBy = user;
+        d.ResolvedAt = now;
+
+        Audit(user, "ResolveDispute", "Dispute", disputeId);
+        var resultLabel = d.Status == "Resolved" ? "được chấp nhận" : "bị bác bỏ";
+        var notifyUsers = d.Asset.BeneficiaryAssignments
+            .Where(b => b.Status == "Active")
+            .Select(b => b.BeneficiaryId)
+            .Append(d.RaisedBy)
+            .Distinct();
+        foreach (var targetUserId in notifyUsers)
+        {
+            Notify(targetUserId, "Dispute", "Khiếu nại đã được xử lý", $"Khiếu nại đối với tài sản '{d.Asset.AssetName}' đã {resultLabel}: {d.Resolution}");
+        }
+
+        await repository.Save(ct);
+        var reviewDays = await DisputeReviewDaysAsync(ct);
+        return MapDispute(d, reviewDays);
     }
 }

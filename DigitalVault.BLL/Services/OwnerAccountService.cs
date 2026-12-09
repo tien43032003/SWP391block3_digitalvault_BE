@@ -70,6 +70,8 @@ public sealed class OwnerAccountService(
         ["CompleteHandover"] = "Hoàn tất bàn giao",
         ["ConfirmReceipt"] = "Xác nhận nhận di sản",
         ["ViewHandoverCertificate"] = "Xem chứng thư bàn giao",
+        ["CreateDispute"] = "Tạo khiếu nại thừa kế",
+        ["ResolveDispute"] = "Giải quyết khiếu nại thừa kế",
         ["CreateSubscriptionPlan"] = "Tạo gói dịch vụ",
         ["UpdateSubscriptionPlan"] = "Cập nhật gói dịch vụ",
         ["DeactivateSubscriptionPlan"] = "Ngừng gói dịch vụ",
