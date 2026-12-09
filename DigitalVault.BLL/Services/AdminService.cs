@@ -748,6 +748,7 @@ public sealed class AdminService(IVaultRepository repository, ISystemSettingsSer
         ["CreateAssetType"] = "Tạo loại tài sản",
         ["UpdateAssetType"] = "Cập nhật loại tài sản",
         ["UploadAssetDocument"] = "Tải lên giấy tờ",
+        ["DownloadDocument"] = "Xem/Tải tài liệu",
         ["RevokeDocument"] = "Thu hồi giấy tờ tài sản",
 
         // Người thụ hưởng & Người thi hành
@@ -775,6 +776,7 @@ public sealed class AdminService(IVaultRepository repository, ISystemSettingsSer
         ["StartHandover"] = "Bắt đầu bàn giao",
         ["CompleteHandover"] = "Hoàn tất bàn giao",
         ["ConfirmReceipt"] = "Xác nhận nhận di sản",
+        ["ViewHandoverCertificate"] = "Xem chứng thư bàn giao",
 
         // Gói dịch vụ & Quản trị hệ thống
         ["CreateSubscriptionPlan"] = "Tạo gói dịch vụ",
@@ -812,6 +814,7 @@ public sealed class AdminService(IVaultRepository repository, ISystemSettingsSer
         "DigitalAsset" => "Tài sản",
         "AssetType" => "Loại tài sản",
         "AssetDocument" => "Giấy tờ tài sản",
+        "HandoverDocument" => "Tài liệu bàn giao",
         "BeneficiaryAssignment" => "Phân bổ thụ hưởng",
         "HandoverRequest" => "Đơn bàn giao",
         "LegalVerification" => "Thẩm định pháp lý",

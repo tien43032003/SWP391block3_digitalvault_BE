@@ -181,6 +181,7 @@ public sealed class BeneficiaryHandoverController(IBeneficiaryService service) :
         await service.Confirm(UserId, SessionId, handoverId, new ReceiptInput(form.Note), await ReadUpload(form.File, ct), await ReadSignature(form.Signature, ct), ct);
     [HttpGet("{handoverId:int}/receipt")] public Task<ReceiptDto> ReadReceipt(int handoverId, CancellationToken ct) => service.Receipt(UserId, SessionId, handoverId, ct);
     [HttpGet("{handoverId:int}/documents")] public Task<IReadOnlyList<DocumentDto>> Documents(int handoverId, CancellationToken ct) => service.Documents(UserId, SessionId, handoverId, ct);
+    [HttpGet("{handoverId:int}/certificate")] public Task<HandoverCertificateDto> Certificate(int handoverId, CancellationToken ct) => service.Certificate(UserId, SessionId, handoverId, ct);
 }
 
 [ApiController, Authorize, Route("api/notifications")]

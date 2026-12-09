@@ -35,3 +35,13 @@ public sealed record ReviewDto(int VerificationId, int RequestId, int VerifierId
 public sealed record ReceiptDto(int ReceiptId, int HandoverId, int BeneficiaryId, string Status, string? Note, DateTime ConfirmedAt);
 public sealed record NotificationDto(int NotificationId, string Type, string Title, string Message, bool IsRead, DateTime CreatedAt);
 public sealed record PageDto<T>(int Page, int PageSize, IReadOnlyList<T> Items);
+public sealed record CertificateDocumentDto(string FileName, string? Sha256, bool? Intact);
+public sealed record CertificateHistoryDto(string Action, string ActorName, DateTime At);
+public sealed record HandoverCertificateDto(
+    int HandoverId,
+    string AssetName,
+    string BeneficiaryName,
+    DateTime? CompletedAt,
+    DateTime? ReceivedAt,
+    IReadOnlyList<CertificateDocumentDto> Documents,
+    IReadOnlyList<CertificateHistoryDto> History);

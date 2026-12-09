@@ -374,7 +374,10 @@ public sealed class VaultService(
     {
         var r = await Executed(user, request, ct);
         var d = r.HandoverDocuments.SingleOrDefault(x => x.HandoverDocumentId == document) ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ.");
-        return await Read(d.StoragePath, ct);
+        var content = await Read(d.StoragePath, ct);
+        Audit(user, "DownloadDocument", "HandoverDocument", d.HandoverDocumentId, "Success");
+        await repository.Save(ct);
+        return content;
     }
 
     private async Task<DocumentContent> Read(string path, CancellationToken ct)
@@ -514,7 +517,10 @@ public sealed class VaultService(
         await InheritedAsset(user, asset, ct);
         var a = await repository.Asset(asset, ct) ?? throw new WorkflowException(404, "Không tìm thấy tài sản.");
         var d = a.AssetDocuments.SingleOrDefault(x => x.DocumentId == document && x.Status == "Active") ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ đã bàn giao.");
-        return await Read(d.StoragePath, ct);
+        var content = await Read(d.StoragePath, ct);
+        Audit(user, "DownloadDocument", "AssetDocument", d.DocumentId, "Success");
+        await repository.Save(ct);
+        return content;
     }
 
     private void Audit(int user, string action, string type, int id, string result) => repository.Add(new AuditLog

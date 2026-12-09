@@ -37,6 +37,7 @@ public interface IWorkflowRepository
     Task<List<HandoverRequest>> UserRequests(int user, string kind, int page, int size, string? status, CancellationToken ct);
     Task<List<HandoverCase>> BeneficiaryCases(int user, int page, int size, CancellationToken ct);
     Task<HandoverCase?> Case(int id, CancellationToken ct);
+    Task<List<AuditLog>> HandoverHistoryAuditLogs(int requestId, int vaultId, int[] assetDocumentIds, CancellationToken ct);
     Task<List<Notification>> Notifications(int user, int page, int size, CancellationToken ct);
     Task<Notification?> Notification(int user, int id, CancellationToken ct);
     Task<List<ExecutorAssignment>> ExecutorAssignments(int user, CancellationToken ct);
@@ -263,11 +264,28 @@ public sealed class WorkflowRepository(DigitalVaultDbContext db) : IWorkflowRepo
         if (status is not null) query = query.Where(r => r.Status == status);
         return query.OrderByDescending(r => r.RequestId).Skip((page - 1) * size).Take(size).ToListAsync(ct);
     }
-    private IQueryable<HandoverCase> Cases => db.HandoverCases.Include(c => c.Request).ThenInclude(r => r.Vault)
-        .Include(c => c.Request).ThenInclude(r => r.LegalVerifications).Include(c => c.Request).ThenInclude(r => r.HandoverDocuments)
-        .Include(c => c.Assignment).ThenInclude(a => a.Asset).ThenInclude(a => a.AssetDocuments).Include(c => c.BeneficiaryReceipts).AsSplitQuery();
+    private IQueryable<HandoverCase> Cases => db.HandoverCases
+        .Include(c => c.Request).ThenInclude(r => r.Vault).ThenInclude(v => v.Owner)
+        .Include(c => c.Request).ThenInclude(r => r.Executor)
+        .Include(c => c.Request).ThenInclude(r => r.LegalVerifications).ThenInclude(v => v.Verifier)
+        .Include(c => c.Request).ThenInclude(r => r.HandoverDocuments)
+        .Include(c => c.Assignment).ThenInclude(a => a.Beneficiary)
+        .Include(c => c.Assignment).ThenInclude(a => a.Asset).ThenInclude(a => a.AssetDocuments)
+        .Include(c => c.BeneficiaryReceipts)
+        .AsSplitQuery();
     public Task<List<HandoverCase>> BeneficiaryCases(int user, int page, int size, CancellationToken ct) => Cases.Where(c => c.Assignment.BeneficiaryId == user && c.Assignment.Status == "Active" && c.Request.LegalVerifications.Any(v => v.Status == "Approved") && (c.Status == "In_Progress" || c.Status == "Completed" || c.Status == "Received")).OrderBy(c => c.HandoverId).Skip((page - 1) * size).Take(size).ToListAsync(ct);
     public Task<HandoverCase?> Case(int id, CancellationToken ct) => Cases.SingleOrDefaultAsync(c => c.HandoverId == id, ct);
+
+    public Task<List<AuditLog>> HandoverHistoryAuditLogs(int requestId, int vaultId, int[] assetDocumentIds, CancellationToken ct) =>
+        db.AuditLogs.AsNoTracking()
+            .Include(a => a.User)
+            .Where(a =>
+                (a.EntityType == "HandoverRequest" && a.EntityId == requestId) ||
+                (a.EntityType == "DigitalVault" && a.EntityId == vaultId && a.Action == "DeadManSwitchTriggered") ||
+                (assetDocumentIds.Length > 0 && a.EntityType == "AssetDocument" && a.EntityId != null && assetDocumentIds.Contains(a.EntityId.Value)))
+            .OrderBy(a => a.Timestamp)
+            .ThenBy(a => a.LogId)
+            .ToListAsync(ct);
     public Task<List<Notification>> Notifications(int user, int page, int size, CancellationToken ct) => db.Notifications.Where(n => n.UserId == user).OrderByDescending(n => n.NotificationId).Skip((page - 1) * size).Take(size).ToListAsync(ct);
     public Task<Notification?> Notification(int user, int id, CancellationToken ct) => db.Notifications.SingleOrDefaultAsync(n => n.UserId == user && n.NotificationId == id, ct);
 }

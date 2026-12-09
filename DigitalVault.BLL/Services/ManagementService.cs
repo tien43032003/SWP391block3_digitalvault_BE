@@ -386,7 +386,10 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     {
         var a = await Asset(user, asset, ct);
         var d = a.AssetDocuments.SingleOrDefault(d => d.DocumentId == document && d.Status != "Revoked") ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ.");
-        return await Read(d.StoragePath, ct);
+        var content = await Read(d.StoragePath, ct);
+        Audit(user, "DownloadDocument", "AssetDocument", d.DocumentId);
+        await repository.Save(ct);
+        return content;
     }
     public async Task RevokeDocument(int user, int asset, int document, CancellationToken ct)
     {
@@ -614,7 +617,10 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
             throw new WorkflowException(403, "Nội dung tệp đính kèm của tài sản được niêm phong bảo mật, chỉ Chủ sở hữu và Người thụ hưởng hợp pháp mới được phép giải mã tải về.");
         }
         var doc = r.HandoverDocuments.SingleOrDefault(d => d.HandoverDocumentId == document) ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ.");
-        return await Read(doc.StoragePath, ct);
+        var content = await Read(doc.StoragePath, ct);
+        Audit(user, "DownloadDocument", "HandoverDocument", doc.HandoverDocumentId);
+        await repository.Save(ct);
+        return content;
     }
     public async Task<ReviewDto> Review(int user, int id, string decision, ReviewInput input, UploadFile? file = null, byte[]? signature = null, CancellationToken ct = default)
     {
@@ -706,10 +712,149 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
     public async Task<CaseDto> CaseDetail(int user, int id, CancellationToken ct) { var c = await BeneficiaryCase(user, id, ct); return new(id, c.Assignment.AssetId, user, c.Status); }
     public async Task<DocumentContent> CaseDocument(int user, int id, int document, CancellationToken ct)
     {
-        var c = await BeneficiaryCase(user, id, ct); var d = c.Request.HandoverDocuments.SingleOrDefault(d => d.HandoverDocumentId == document) ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ."); return await Read(d.StoragePath, ct);
+        var c = await BeneficiaryCase(user, id, ct);
+        var d = c.Request.HandoverDocuments.SingleOrDefault(d => d.HandoverDocumentId == document) ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ.");
+        var content = await Read(d.StoragePath, ct);
+        Audit(user, "DownloadDocument", "HandoverDocument", d.HandoverDocumentId);
+        await repository.Save(ct);
+        return content;
     }
     public async Task<IReadOnlyList<DocumentDto>> CaseDocuments(int user, int id, CancellationToken ct) =>
         await EvidenceMetadata((await BeneficiaryCase(user, id, ct)).Request, ct);
+    public async Task<HandoverCertificateDto> CaseCertificate(int user, int id, CancellationToken ct)
+    {
+        var c = await BeneficiaryCase(user, id, ct);
+        var asset = c.Assignment.Asset;
+        var activeDocs = asset.AssetDocuments
+            .Where(d => d.Status == "Active")
+            .OrderBy(d => d.DocumentId)
+            .ToArray();
+
+        var documents = new List<CertificateDocumentDto>(activeDocs.Length);
+        foreach (var d in activeDocs)
+        {
+            try
+            {
+                var protectedDoc = await protection.Read(store, d.StoragePath, ct);
+                if (protectedDoc.Sha256 is null)
+                {
+                    documents.Add(new CertificateDocumentDto(d.FileName, null, null));
+                }
+                else
+                {
+                    var recomputed = DocumentProtection.ComputeSha256(protectedDoc.File.Content);
+                    var intact = string.Equals(recomputed, protectedDoc.Sha256, StringComparison.OrdinalIgnoreCase);
+                    documents.Add(new CertificateDocumentDto(d.FileName, protectedDoc.Sha256, intact));
+                }
+            }
+            catch (WorkflowException ex) when (ex.StatusCode == 409)
+            {
+                documents.Add(new CertificateDocumentDto(d.FileName, null, false));
+            }
+        }
+
+        static DateTime ToUtc(DateTime dt) => dt.Kind switch
+        {
+            DateTimeKind.Utc => dt,
+            DateTimeKind.Local => dt.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(dt, DateTimeKind.Utc)
+        };
+
+        var auditLogs = await workflow.HandoverHistoryAuditLogs(
+            c.RequestId,
+            c.Request.VaultId,
+            activeDocs.Select(d => d.DocumentId).ToArray(),
+            ct);
+
+        var history = new List<CertificateHistoryDto>();
+        var isDeadManTriggered = string.Equals(c.Request.RequestType, "DeadManSwitch", StringComparison.OrdinalIgnoreCase) &&
+            auditLogs.Any(a => a.EntityType == "DigitalVault" && a.EntityId == c.Request.VaultId && a.Action == "DeadManSwitchTriggered");
+
+        history.Add(isDeadManTriggered
+            ? new CertificateHistoryDto("Kích hoạt bàn giao tự động", "Hệ thống", ToUtc(c.Request.InitiatedAt))
+            : new CertificateHistoryDto("Khởi tạo yêu cầu bàn giao", c.Request.Vault.Owner?.FullName ?? "", ToUtc(c.Request.InitiatedAt)));
+
+        foreach (var log in auditLogs.Where(a => a.EntityType == "HandoverRequest" && a.EntityId == c.RequestId))
+        {
+            if (log.Action == "AcceptHandover")
+            {
+                history.Add(new CertificateHistoryDto(
+                    "Người thi hành tiếp nhận hồ sơ bàn giao",
+                    log.User?.FullName ?? c.Request.Executor?.FullName ?? "",
+                    ToUtc(log.Timestamp)));
+            }
+            else if (log.Action == "StartHandover")
+            {
+                history.Add(new CertificateHistoryDto(
+                    "Bắt đầu bàn giao tài sản",
+                    log.User?.FullName ?? c.Request.Executor?.FullName ?? "",
+                    ToUtc(log.Timestamp)));
+            }
+        }
+
+        foreach (var lv in c.Request.LegalVerifications)
+        {
+            history.Add(new CertificateHistoryDto(
+                "Gửi yêu cầu thẩm định pháp lý",
+                c.Request.Executor?.FullName ?? "",
+                ToUtc(lv.SubmittedAt)));
+
+            if (lv.ReviewedAt is { } reviewedAt)
+            {
+                var action = lv.Status switch
+                {
+                    "Approved" => "Thẩm định pháp lý chấp thuận",
+                    "Rejected" => "Thẩm định pháp lý từ chối",
+                    "Additional_Info" => "Thẩm định pháp lý yêu cầu bổ sung",
+                    _ => "Thẩm định pháp lý"
+                };
+                history.Add(new CertificateHistoryDto(action, lv.Verifier?.FullName ?? "", ToUtc(reviewedAt)));
+            }
+        }
+
+        var rawCompletedAt = c.CompletedAt ?? c.Request.CompletedAt;
+        if (rawCompletedAt is { } completedAt)
+        {
+            history.Add(new CertificateHistoryDto(
+                "Hoàn tất bàn giao tài sản",
+                c.Request.Executor?.FullName ?? "",
+                ToUtc(completedAt)));
+        }
+
+        foreach (var receipt in c.BeneficiaryReceipts)
+        {
+            history.Add(new CertificateHistoryDto(
+                "Người thụ hưởng xác nhận đã nhận tài sản",
+                c.Assignment.Beneficiary?.FullName ?? "",
+                ToUtc(receipt.ConfirmedAt)));
+        }
+
+        foreach (var dl in auditLogs.Where(a => a.EntityType == "AssetDocument" && a.Action == "DownloadDocument"))
+        {
+            history.Add(new CertificateHistoryDto(
+                "Xem/Tải tài liệu tài sản",
+                dl.User?.FullName ?? "",
+                ToUtc(dl.Timestamp)));
+        }
+
+        var orderedHistory = history.OrderBy(h => h.At).ToArray();
+        var receivedAt = c.BeneficiaryReceipts
+            .OrderByDescending(r => r.ConfirmedAt)
+            .Select(r => (DateTime?)ToUtc(r.ConfirmedAt))
+            .FirstOrDefault();
+
+        Audit(user, "ViewHandoverCertificate", "HandoverCase", id);
+        await repository.Save(ct);
+
+        return new HandoverCertificateDto(
+            id,
+            asset.AssetName,
+            c.Assignment.Beneficiary?.FullName ?? "",
+            rawCompletedAt is null ? null : ToUtc(rawCompletedAt.Value),
+            receivedAt,
+            documents,
+            orderedHistory);
+    }
     public async Task<ReceiptDto> Receipt(int user, int id, CancellationToken ct)
     {
         var c = await BeneficiaryCase(user, id, ct);
