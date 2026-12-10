@@ -209,6 +209,8 @@ public sealed class AuthController(
 {
     [HttpPost("register"), EnableRateLimiting("login")]
     [ProducesResponseType(typeof(RegistrationDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<RegistrationDto>> Register(RegisterInput input, CancellationToken ct)
     {
         var result = await identity.Register(input, ct);
@@ -217,6 +219,8 @@ public sealed class AuthController(
 
     [HttpPost("register/request"), EnableRateLimiting("otp")]
     [ProducesResponseType(typeof(RegisterChallengeDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<RegisterChallengeDto>> RequestRegister([FromBody] RegisterInput input, CancellationToken ct)
     {
         var result = await identity.RequestRegister(input, ct);
@@ -225,6 +229,8 @@ public sealed class AuthController(
 
     [HttpPost("register/confirm"), EnableRateLimiting("otp")]
     [ProducesResponseType(typeof(RegistrationDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<RegistrationDto>> ConfirmRegister([FromBody] ConfirmRegisterInput input, CancellationToken ct)
     {
         var result = await identity.ConfirmRegister(input, ct);
@@ -234,6 +240,8 @@ public sealed class AuthController(
     [HttpPost("login"), EnableRateLimiting("login")]
     [ProducesResponseType(typeof(TokenDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(LoginChallengeDto), StatusCodes.Status202Accepted)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> Login(LoginInput input, CancellationToken ct)
     {
         var result = await authentication.Login(input.Email, input.Password, ct);
@@ -242,6 +250,7 @@ public sealed class AuthController(
 
     [AllowAnonymous, HttpPost("forgot-password"), EnableRateLimiting("otp")]
     [ProducesResponseType(typeof(ForgotPasswordResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<ForgotPasswordResponseDto>> ForgotPassword([FromBody] ForgotPasswordInput input, CancellationToken ct)
     {
         var result = await identity.ForgotPassword(input, ct);
@@ -250,6 +259,7 @@ public sealed class AuthController(
 
     [AllowAnonymous, HttpPost("forgot-password/verify-otp"), EnableRateLimiting("otp")]
     [ProducesResponseType(typeof(VerifyForgotPasswordOtpResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public ActionResult<VerifyForgotPasswordOtpResponseDto> VerifyForgotPasswordOtp([FromBody] VerifyForgotPasswordOtpInput input)
     {
         var result = identity.VerifyForgotPasswordOtp(input);
@@ -257,6 +267,8 @@ public sealed class AuthController(
     }
 
     [AllowAnonymous, HttpPost("reset-password"), EnableRateLimiting("otp")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordInput input, CancellationToken ct)
     {
         await identity.ResetPassword(input, ct);
@@ -265,6 +277,8 @@ public sealed class AuthController(
 
     [HttpPost("refresh-token"), EnableRateLimiting("login")]
     [ProducesResponseType(typeof(TokenDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<TokenDto>> RefreshToken([FromBody] RefreshTokenInput input, CancellationToken ct)
     {
         var result = await identity.RefreshAccessTokenAsync(input.RefreshToken, issuer, ct);
@@ -273,18 +287,30 @@ public sealed class AuthController(
 
     [HttpPost("2fa/verify"), EnableRateLimiting("otp")]
     [ProducesResponseType(typeof(TokenDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<TokenDto> VerifyFactor(FactorInput input, CancellationToken ct) =>
         await authentication.Verify(input, ct);
 
     [HttpPost("2fa/resend"), EnableRateLimiting("otp")]
+    [ProducesResponseType(typeof(LoginChallengeDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public Task<LoginChallengeDto> ResendFactor(FactorResendInput input, CancellationToken ct) =>
         authentication.Resend(input, ct);
 
     [Authorize, HttpGet("me")]
+    [ProducesResponseType(typeof(MeDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public Task<MeDto> Me(CancellationToken ct) =>
         identity.Me(UserId, ct);
 
     [Authorize, HttpPut("profile")]
+    [ProducesResponseType(typeof(MeDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<MeDto>> UpdateProfile([FromBody] UpdateProfileInput input, CancellationToken ct)
     {
         var result = await identity.UpdateProfileAndGetMe(UserId, input, ct);
@@ -292,6 +318,9 @@ public sealed class AuthController(
     }
 
     [Authorize, HttpPost("change-password/request"), EnableRateLimiting("otp")]
+    [ProducesResponseType(typeof(ChangePasswordChallengeDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<ChangePasswordChallengeDto>> RequestChangePassword([FromBody] ChangePasswordRequestInput input, CancellationToken ct)
     {
         var result = await identity.RequestPasswordChange(UserId, input, ct);
@@ -299,6 +328,9 @@ public sealed class AuthController(
     }
 
     [Authorize, HttpPost("change-password/confirm"), EnableRateLimiting("otp")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> ConfirmChangePassword([FromBody] ConfirmChangePasswordInput input, CancellationToken ct)
     {
         await identity.ConfirmPasswordChange(UserId, input, ct);
@@ -306,6 +338,8 @@ public sealed class AuthController(
     }
 
     [Authorize, HttpPost("logout")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> Logout([FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] LogoutInput? input, CancellationToken ct)
     {
         otp.Revoke(SessionId);
