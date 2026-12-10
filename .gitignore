@@ -1,0 +1,21 @@
+**/bin/
+**/obj/
+.vs/
+.idea/
+.nuget/
+.env
+.env.*
+**/appsettings.Local.json
+*.user
+*.suo
+**/App_Data/
+.artifacts/
+/AllCode.txt
+/DigitalVault.sln
+/NOTES.md
+
+# Ignore appsettings secrets
+**/appsettings.json
+**/appsettings.Development.json
+**/appsettings.Production.json
+**/secrets.json

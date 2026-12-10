@@ -1,0 +1,13 @@
+**/bin/
+**/obj/
+.git/
+.vs/
+.vscode/
+**/*.user
+DigitalVault.Tests/
+docs/
+database/
+*.md
+*.png
+Dockerfile
+.dockerignore
