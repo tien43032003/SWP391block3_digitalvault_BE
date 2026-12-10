@@ -54,6 +54,7 @@ public sealed class OwnerAccountService(
         ["ToggleTwoFactor"] = "Đổi cài đặt xác thực hai lớp",
         ["EnableTwoFactor"] = "Bật xác thực hai lớp",
         ["DisableTwoFactor"] = "Tắt xác thực hai lớp",
+        ["RegisterSigningKey"] = "Đăng ký khóa ký số",
         ["CreateHandoverRequest"] = "Tạo đơn bàn giao",
         ["CreateHandover"] = "Tạo đơn bàn giao",
         ["AcceptHandover"] = "Tiếp nhận hồ sơ bàn giao",
