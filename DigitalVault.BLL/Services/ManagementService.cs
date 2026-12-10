@@ -9,7 +9,13 @@ using VaultEntity = global::DigitalVault.DAL.Entities.DigitalVault;
 
 namespace DigitalVault.BLL.Services;
 
-public sealed class ManagementService(IVaultRepository repository, IWorkflowRepository workflow, IDocumentStore store, DocumentProtection protection, ISystemSettingsService? settings = null)
+public sealed class ManagementService(
+    IVaultRepository repository,
+    IWorkflowRepository workflow,
+    IDocumentStore store,
+    DocumentProtection protection,
+    ISystemSettingsService? settings = null,
+    ISigningKeyRepository? signingKeys = null)
 {
     private static bool Assigned(ExecutorAssignment a) => a.Status is "Active" or "AutoAssigned";
     public async Task<VaultExecutorDto> OwnerVaultExecutor(int user, int vaultId, CancellationToken ct)
@@ -408,8 +414,22 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         var content = await protection.Read(store, path, ct);
         bool? sigValid = (content.Signature is null || content.Signature.Length == 0)
             ? null
-            : protection.Verify(content.File.Content, content.Signature, content.SignerId);
+            : protection.Verify(content.File.Content, content.Signature, content.SignerId, content.SignerPublicKey);
         return new(content.File.FileName, content.File.FileType, content.File.Content, sigValid, content.Purpose);
+    }
+
+    private async Task<string?> VerifySignerSignatureAsync(byte[] content, byte[]? signature, int signer, CancellationToken ct)
+    {
+        var signerPublicKey = signingKeys is null
+            ? null
+            : (await signingKeys.GetActiveByUserIdAsync(signer, ct))?.PublicKeyPem;
+
+        if (!protection.Accepts(content, signature, signer, signerPublicKey))
+        {
+            throw new WorkflowException(400, "Bạn chưa tạo khóa ký hoặc chữ ký không khớp.");
+        }
+
+        return signature is { Length: > 0 } ? signerPublicKey : null;
     }
     public async Task AssignExecutor(int user, int vault, ExecutorInput input, CancellationToken ct)
     {
@@ -630,13 +650,13 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         if (decision is not ("Approved" or "Rejected" or "Additional_Info")) throw new WorkflowException(400, "Quyết định thẩm định không hợp lệ.");
         var (r, v) = await Legal(user, id, ct);
         if (r.Status != "Pending_Legal" || v.Status != "Pending" || r.LegalVerifications.Where(x => x.Status == "Pending").Any(x => x.VerifierId != user)) throw new WorkflowException(409, "Hồ sơ không còn chờ bạn thẩm định.");
+        string? signerPublicKey = null;
         if (decision is "Approved" or "Rejected" && (file is not null || signature is not null))
         {
             if (file is null || (signature is null && protection.SignatureRequired))
                 throw new WorkflowException(400, "Vui lòng tải lên tệp quyết định thẩm định kèm chữ ký số (.sig).");
             ValidateReceiptFile(file, await MaxFileSizeMb(ct));
-            if (!protection.Accepts(file.Content, signature, user))
-                throw new WorkflowException(400, "Chữ ký số của người thẩm định pháp lý không hợp lệ, chứng thư số hết hạn hoặc không khớp với tệp quyết định thẩm định.");
+            signerPublicKey = await VerifySignerSignatureAsync(file.Content, signature, user, ct);
         }
         if (decision == "Approved")
         {
@@ -668,7 +688,7 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
         if (decision is "Approved" or "Rejected" && file is not null)
         {
             var purpose = decision == "Approved" ? "LegalApproval" : "LegalRejection";
-            var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature, purpose));
+            var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature, purpose, SignerPublicKey: signerPublicKey));
             storedPath = await store.Write(protectedBytes, ct);
             repository.Add(new HandoverDocument
             {
@@ -893,9 +913,8 @@ public sealed class ManagementService(IVaultRepository repository, IWorkflowRepo
             throw new WorkflowException(409, "Tài sản đang có khiếu nại chưa được giải quyết, tạm thời không thể xác nhận nhận di sản.");
         if (c.Status != "Completed" || c.Request.Status != "Completed" || c.BeneficiaryReceipts.Any()) throw new WorkflowException(409, "Chỉ xác nhận được hồ sơ đã hoàn tất và chưa nhận.");
         ValidateReceiptFile(file, await MaxFileSizeMb(ct));
-        if (!protection.Accepts(file.Content, signature, user))
-            throw new WorkflowException(400, "Chữ ký số không hợp lệ, chứng thư số hết hạn hoặc không khớp với tệp biên nhận.");
-        var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature, "BeneficiaryReceipt"));
+        var signerPublicKey = await VerifySignerSignatureAsync(file.Content, signature, user, ct);
+        var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature, "BeneficiaryReceipt", SignerPublicKey: signerPublicKey));
         var path = await store.Write(protectedBytes, ct);
         try
         {

@@ -21,7 +21,8 @@ public sealed class VaultService(
    IConfiguration configuration,
     IWorkflowRepository? workflow = null,
     SubscriptionQuotaService? quotas = null,
-    ISystemSettingsService? settings = null)
+    ISystemSettingsService? settings = null,
+    ISigningKeyRepository? signingKeys = null)
 {
     public const string OwnerRole = "Owner";
     public const string ExecutorRole = "Executor";
@@ -287,12 +288,17 @@ public sealed class VaultService(
         }
     }
 
-    private void RequireSignature(UploadFile file, byte[]? signature, int signer)
+    private async Task<string?> RequireSignatureAsync(UploadFile file, byte[]? signature, int signer, CancellationToken ct)
     {
-        if (!protection.Accepts(file.Content, signature, signer)) throw new WorkflowException(400, "Chữ ký số không hợp lệ, chứng thư không tin cậy hoặc hết hạn, hoặc chưa cấu hình chứng thư người ký.");
+        var signerPublicKey = signingKeys is null
+            ? null
+            : (await signingKeys.GetActiveByUserIdAsync(signer, ct))?.PublicKeyPem;
+
+        if (!protection.Accepts(file.Content, signature, signer, signerPublicKey))
+            throw new WorkflowException(400, "Bạn chưa tạo khóa ký hoặc chữ ký không khớp.");
+
+        return signature is { Length: > 0 } ? signerPublicKey : null;
     }
-    private Task<string> Store(UploadFile file, int signer, byte[]? signature, CancellationToken ct, string? purpose = null) =>
-        store.Write(protection.Encrypt(new ProtectedDocument(file, signer, signature, purpose)), ct);
 
     public async Task<DocumentDto> UploadOwnerDocument(int user, int assetId, int? beneficiaryId,
         UploadFile file, byte[]? signature, CancellationToken ct)
@@ -309,8 +315,9 @@ public sealed class VaultService(
             if (!asset.BeneficiaryAssignments.Any(a => a.BeneficiaryId == beneficiaryId && a.Status == "Active"))
                 throw new WorkflowException(409, "Hãy chọn người thụ hưởng đã được phân bổ; tải giấy tờ không tạo phân bổ mới.");
         }
-        Validate(file, await MaxFileSizeMb(ct)); RequireSignature(file, signature, user);
-        var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature));
+        Validate(file, await MaxFileSizeMb(ct));
+        var signerPublicKey = await RequireSignatureAsync(file, signature, user, ct);
+        var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature, SignerPublicKey: signerPublicKey));
         if (quotas is not null) await quotas.EnsureStorageAvailable(user, protectedBytes.LongLength, ct);
         var path = await store.Write(protectedBytes, ct);
         try
@@ -385,7 +392,7 @@ public sealed class VaultService(
         var doc = await protection.Read(store, path, ct);
         bool? sigValid = (doc.Signature is null || doc.Signature.Length == 0)
             ? null
-            : protection.Verify(doc.File.Content, doc.Signature, doc.SignerId);
+            : protection.Verify(doc.File.Content, doc.Signature, doc.SignerId, doc.SignerPublicKey);
         return new DocumentContent(doc.File.FileName, doc.File.FileType, doc.File.Content, sigValid, doc.Purpose);
     }
 
@@ -397,9 +404,10 @@ public sealed class VaultService(
         var r = await Executed(user, request, ct);
         if (r.Status is not ("Draft" or "Rejected" or "Additional_Info")) throw new WorkflowException(409, "Chỉ sửa được giấy tờ trước khi nộp thẩm định.");
         if (purpose is not ("DeathCertificate" or "Evidence")) throw new WorkflowException(400, "Loại giấy tờ bàn giao không hợp lệ.");
-        Validate(file, await MaxFileSizeMb(ct)); if (signature is not null) RequireSignature(file, signature, user);
+        Validate(file, await MaxFileSizeMb(ct));
+        var signerPublicKey = signature is not null ? await RequireSignatureAsync(file, signature, user, ct) : null;
         using var quotaLock = quotas is null ? null : await quotas.LockUser(r.Vault.OwnerId, ct);
-        var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature, purpose));
+        var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature, purpose, SignerPublicKey: signerPublicKey));
         if (quotas is not null) await quotas.EnsureStorageAvailable(r.Vault.OwnerId, protectedBytes.LongLength, ct);
         var path = await store.Write(protectedBytes, ct);
         try
@@ -426,9 +434,10 @@ public sealed class VaultService(
         if (r.Status != "Approved" && r.Status != "In_Progress") throw new WorkflowException(409, "Hồ sơ phải đã được duyệt hoặc đang thực hiện.");
         if (!r.LegalVerifications.Any(x => x.Status == "Approved") || r.HandoverCases.Count == 0)
             throw new WorkflowException(409, "Hồ sơ cần được thẩm định chấp thuận và có phần bàn giao.");
-        Validate(file, await MaxFileSizeMb(ct)); RequireSignature(file, signature, user);
+        Validate(file, await MaxFileSizeMb(ct));
+        var signerPublicKey = await RequireSignatureAsync(file, signature, user, ct);
         using var quotaLock = quotas is null ? null : await quotas.LockUser(r.Vault.OwnerId, ct);
-        var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature));
+        var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature, SignerPublicKey: signerPublicKey));
         if (quotas is not null) await quotas.EnsureStorageAvailable(r.Vault.OwnerId, protectedBytes.LongLength, ct);
         var path = await store.Write(protectedBytes, ct);
         try
@@ -468,9 +477,9 @@ public sealed class VaultService(
         if (comment?.Length > 2000) throw new WorkflowException(400, "Ghi chú tối đa 2000 ký tự.");
         await HandoverEvidence.RequireDeathCertificate(r, store, protection, ct);
         Validate(file, await MaxFileSizeMb(ct));
-        if (signature is not null) RequireSignature(file, signature, user);
+        var signerPublicKey = signature is not null ? await RequireSignatureAsync(file, signature, user, ct) : null;
         using var quotaLock = quotas is null ? null : await quotas.LockUser(r.Vault.OwnerId, ct);
-        var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature, "Evidence"));
+        var protectedBytes = protection.Encrypt(new ProtectedDocument(file, user, signature, "Evidence", SignerPublicKey: signerPublicKey));
         if (quotas is not null) await quotas.EnsureStorageAvailable(r.Vault.OwnerId, protectedBytes.LongLength, ct);
         var path = await store.Write(protectedBytes, ct);
         try

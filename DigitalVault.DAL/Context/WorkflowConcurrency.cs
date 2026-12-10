@@ -11,6 +11,7 @@ public partial class DigitalVaultDbContext
         ConfigureAssetTypes(modelBuilder);
         ConfigureSystemSettings(modelBuilder);
         ConfigureDisputes(modelBuilder);
+        ConfigureSigningKeys(modelBuilder);
         modelBuilder.Entity<BeneficiaryAssignment>()
             .Property(x => x.Relationship)
             .HasMaxLength(20)

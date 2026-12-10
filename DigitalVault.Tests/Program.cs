@@ -173,6 +173,7 @@ await HandoverCertificateTests.Run(Check);
 await DisputeTests.Run(Check);
 await DbInitializerTests.Run(Check);
 await SubscriptionLifecycleTests.Run(Check);
+await SigningKeyTests.Run(Check);
 try { await JwtWorkflowTests.Run(Check); }
 catch (Exception ex) { Console.Error.WriteLine(ex); Environment.ExitCode = 1; return; }
 Console.WriteLine($"{checks} checks passed.");
