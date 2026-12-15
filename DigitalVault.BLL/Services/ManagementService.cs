@@ -15,7 +15,8 @@ public sealed class ManagementService(
     IDocumentStore store,
     DocumentProtection protection,
     ISystemSettingsService? settings = null,
-    ISigningKeyRepository? signingKeys = null)
+    ISigningKeyRepository? signingKeys = null,
+    IOtpSender? mailSender = null)
 {
     private static bool Assigned(ExecutorAssignment a) => a.Status is "Active" or "AutoAssigned";
     public async Task<VaultExecutorDto> OwnerVaultExecutor(int user, int vaultId, CancellationToken ct)
@@ -294,12 +295,14 @@ public sealed class ManagementService(
         var v = await workflow.VaultGraph(id, ct);
         return v is not null && v.OwnerId == user ? v : throw new WorkflowException(404, "Không tìm thấy kho.");
     }
-    private async Task<DigitalAsset> Asset(int user, int id, CancellationToken ct)
+    private async Task<(DigitalAsset Asset, User Account)> AssetWithUser(int user, int id, CancellationToken ct)
     {
-        await Require(user, ct, VaultService.OwnerRole);
+        var account = await Require(user, ct, VaultService.OwnerRole);
         var a = await workflow.AssetGraph(id, ct);
-        return a is not null && a.Vault.OwnerId == user ? a : throw new WorkflowException(404, "Không tìm thấy tài sản.");
+        return a is not null && a.Vault.OwnerId == user ? (a, account) : throw new WorkflowException(404, "Không tìm thấy tài sản.");
     }
+    private async Task<DigitalAsset> Asset(int user, int id, CancellationToken ct) =>
+        (await AssetWithUser(user, id, ct)).Asset;
     private static void Mutable(VaultEntity v)
     {
         if (v.Status != "Active" || v.HandoverRequests.Any(r => r.Status != "Cancelled" && r.Status != "Declined"))
@@ -388,16 +391,29 @@ public sealed class ManagementService(
         var items = all.Skip((page - 1) * size).Take(size).ToArray();
         return new PageDto<ManagedDocumentDto>(page, size, items);
     }
-    public async Task<DocumentContent> OwnerDocument(int user, int asset, int document, CancellationToken ct)
+    private async Task<(User Account, AssetDocument Document, DocumentContent Content)> ReadOwnerDocumentAsync(int user, int asset, int document, CancellationToken ct)
     {
-        var a = await Asset(user, asset, ct);
+        var (a, account) = await AssetWithUser(user, asset, ct);
         var d = a.AssetDocuments.SingleOrDefault(d => d.DocumentId == document && d.Status != "Revoked") ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ.");
         if (await workflow.HasOpenDisputeForAsset(asset, ct))
             throw new WorkflowException(409, "Tài sản đang có khiếu nại chưa được giải quyết, tạm thời không thể tải tài liệu.");
         var content = await Read(d.StoragePath, ct);
+        return (account, d, content);
+    }
+    public async Task<DocumentContent> OwnerDocument(int user, int asset, int document, CancellationToken ct)
+    {
+        var (_, d, content) = await ReadOwnerDocumentAsync(user, asset, document, ct);
         Audit(user, "DownloadDocument", "AssetDocument", d.DocumentId);
         await repository.Save(ct);
         return content;
+    }
+    public async Task<DocumentDeliveryDto> DeliverOwnerDocument(int user, int asset, int document, CancellationToken ct)
+    {
+        var (account, d, content) = await ReadOwnerDocumentAsync(user, asset, document, ct);
+        var delivery = await VaultService.DeliverDocumentByEmailAsync(mailSender, account.Email, content, ct);
+        Audit(user, "DownloadDocument", "AssetDocument", d.DocumentId);
+        await repository.Save(ct);
+        return delivery;
     }
     public async Task RevokeDocument(int user, int asset, int document, CancellationToken ct)
     {
@@ -589,14 +605,19 @@ public sealed class ManagementService(
         r.Status = "Cancelled"; foreach (var c in r.HandoverCases) c.Status = "Cancelled"; Touch(r.Vault);
         Audit(user, "CancelHandover", "HandoverRequest", id); await repository.Save(ct);
     }
-    private async Task<(HandoverRequest Request, LegalVerification Verification)> Legal(int user, int id, CancellationToken ct)
+    private async Task<(HandoverRequest Request, LegalVerification Verification, User Account)> LegalWithUser(int user, int id, CancellationToken ct)
     {
-        await Require(user, ct, VaultService.VerifierRole);
+        var account = await Require(user, ct, VaultService.VerifierRole);
         var r = await workflow.RequestGraph(id, ct) ?? throw new WorkflowException(404, "Không tìm thấy hồ sơ.");
         var verification = r.LegalVerifications.Where(v => v.VerifierId == user).OrderByDescending(v => v.SubmittedAt).ThenByDescending(v => v.VerificationId).FirstOrDefault();
         if (verification is null) throw new WorkflowException(404, "Không tìm thấy hồ sơ thẩm định được phân công.");
         if (r.ExecutorId == user || r.Vault.OwnerId == user || r.HandoverCases.Any(c => c.Assignment.BeneficiaryId == user)) throw new WorkflowException(403, "Người thẩm định có liên quan đến hồ sơ nên không được thẩm định.");
-        return (r, verification);
+        return (r, verification, account);
+    }
+    private async Task<(HandoverRequest Request, LegalVerification Verification)> Legal(int user, int id, CancellationToken ct)
+    {
+        var (r, v, _) = await LegalWithUser(user, id, ct);
+        return (r, v);
     }
     public async Task<(HandoverDto Request, ReviewDto Verification)> LegalDetail(int user, int id, CancellationToken ct)
     {
@@ -630,9 +651,9 @@ public sealed class ManagementService(
         return new(page, size, items);
     }
 
-    public async Task<DocumentContent> LegalDocument(int user, int id, int document, bool assetDocument, CancellationToken ct)
+    private async Task<(User Account, HandoverDocument Document, DocumentContent Content)> ReadLegalDocumentAsync(int user, int id, int document, bool assetDocument, CancellationToken ct)
     {
-        var (r, _) = await Legal(user, id, ct);
+        var (r, _, account) = await LegalWithUser(user, id, ct);
         if (assetDocument)
         {
             _ = r.Vault.DigitalAssets.Where(a => r.HandoverCases.Any(c => c.Assignment.AssetId == a.AssetId)).SelectMany(a => a.AssetDocuments).SingleOrDefault(d => d.DocumentId == document && d.Status != "Revoked") ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ.");
@@ -640,9 +661,24 @@ public sealed class ManagementService(
         }
         var doc = r.HandoverDocuments.SingleOrDefault(d => d.HandoverDocumentId == document) ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ.");
         var content = await Read(doc.StoragePath, ct);
+        return (account, doc, content);
+    }
+
+    public async Task<DocumentContent> LegalDocument(int user, int id, int document, bool assetDocument, CancellationToken ct)
+    {
+        var (_, doc, content) = await ReadLegalDocumentAsync(user, id, document, assetDocument, ct);
         Audit(user, "DownloadDocument", "HandoverDocument", doc.HandoverDocumentId);
         await repository.Save(ct);
         return content;
+    }
+
+    public async Task<DocumentDeliveryDto> DeliverLegalDocument(int user, int id, int document, bool assetDocument, CancellationToken ct)
+    {
+        var (account, doc, content) = await ReadLegalDocumentAsync(user, id, document, assetDocument, ct);
+        var delivery = await VaultService.DeliverDocumentByEmailAsync(mailSender, account.Email, content, ct);
+        Audit(user, "DownloadDocument", "HandoverDocument", doc.HandoverDocumentId);
+        await repository.Save(ct);
+        return delivery;
     }
     public async Task<ReviewDto> Review(int user, int id, string decision, ReviewInput input, UploadFile? file = null, byte[]? signature = null, CancellationToken ct = default)
     {
@@ -726,22 +762,37 @@ public sealed class ManagementService(
         await Require(user, ct, VaultService.BeneficiaryRole); Paging(page, size);
         return new(page, size, (await workflow.BeneficiaryCases(user, page, size, ct)).Select(c => new CaseDto(c.HandoverId, c.Assignment.AssetId, user, c.Status)).ToArray());
     }
-    private async Task<HandoverCase> BeneficiaryCase(int user, int id, CancellationToken ct)
+    private async Task<(HandoverCase Case, User Account)> BeneficiaryCaseWithUser(int user, int id, CancellationToken ct)
     {
-        await Require(user, ct, VaultService.BeneficiaryRole); var c = await workflow.Case(id, ct);
-        return c is not null && c.Assignment.BeneficiaryId == user && c.Assignment.Status == "Active" && c.Request.LegalVerifications.Any(v => v.Status == "Approved") && c.Status is "In_Progress" or "Completed" or "Received" ? c : throw new WorkflowException(404, "Không tìm thấy hồ sơ thừa kế.");
+        var account = await Require(user, ct, VaultService.BeneficiaryRole); var c = await workflow.Case(id, ct);
+        return c is not null && c.Assignment.BeneficiaryId == user && c.Assignment.Status == "Active" && c.Request.LegalVerifications.Any(v => v.Status == "Approved") && c.Status is "In_Progress" or "Completed" or "Received" ? (c, account) : throw new WorkflowException(404, "Không tìm thấy hồ sơ thừa kế.");
     }
+    private async Task<HandoverCase> BeneficiaryCase(int user, int id, CancellationToken ct) =>
+        (await BeneficiaryCaseWithUser(user, id, ct)).Case;
     public async Task<CaseDto> CaseDetail(int user, int id, CancellationToken ct) { var c = await BeneficiaryCase(user, id, ct); return new(id, c.Assignment.AssetId, user, c.Status); }
-    public async Task<DocumentContent> CaseDocument(int user, int id, int document, CancellationToken ct)
+    private async Task<(User Account, HandoverDocument Document, DocumentContent Content)> ReadCaseDocumentAsync(int user, int id, int document, CancellationToken ct)
     {
-        var c = await BeneficiaryCase(user, id, ct);
+        var (c, account) = await BeneficiaryCaseWithUser(user, id, ct);
         var d = c.Request.HandoverDocuments.SingleOrDefault(d => d.HandoverDocumentId == document) ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ.");
         if (await workflow.HasOpenDisputeForAsset(c.Assignment.AssetId, ct))
             throw new WorkflowException(409, "Tài sản đang có khiếu nại chưa được giải quyết, tạm thời không thể tải tài liệu.");
         var content = await Read(d.StoragePath, ct);
+        return (account, d, content);
+    }
+    public async Task<DocumentContent> CaseDocument(int user, int id, int document, CancellationToken ct)
+    {
+        var (_, d, content) = await ReadCaseDocumentAsync(user, id, document, ct);
         Audit(user, "DownloadDocument", "HandoverDocument", d.HandoverDocumentId);
         await repository.Save(ct);
         return content;
+    }
+    public async Task<DocumentDeliveryDto> DeliverCaseDocument(int user, int id, int document, CancellationToken ct)
+    {
+        var (account, d, content) = await ReadCaseDocumentAsync(user, id, document, ct);
+        var delivery = await VaultService.DeliverDocumentByEmailAsync(mailSender, account.Email, content, ct);
+        Audit(user, "DownloadDocument", "HandoverDocument", d.HandoverDocumentId);
+        await repository.Save(ct);
+        return delivery;
     }
     public async Task<IReadOnlyList<DocumentDto>> CaseDocuments(int user, int id, CancellationToken ct) =>
         await EvidenceMetadata((await BeneficiaryCase(user, id, ct)).Request, ct);

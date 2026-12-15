@@ -176,14 +176,18 @@ await SubscriptionLifecycleTests.Run(Check);
 await SigningKeyTests.Run(Check);
 try { await JwtWorkflowTests.Run(Check); }
 catch (Exception ex) { Console.Error.WriteLine(ex); Environment.ExitCode = 1; return; }
+await DocumentZipDeliveryTests.Run(Check);
 Console.WriteLine($"{checks} checks passed.");
 
 sealed class FakeSender : IOtpSender
 {
+    public sealed record SentAttachmentRecord(string Email, string Subject, string Body, EmailAttachment Attachment);
+
     public string Code { get; private set; } = "";
     public int LastExpiryMinutes { get; private set; }
     public int SendCount { get; private set; }
     public bool Fail { get; set; }
+    public List<SentAttachmentRecord> SentAttachments { get; } = [];
 
     public Task Send(string email, string code, CancellationToken ct)
     {
@@ -201,6 +205,14 @@ sealed class FakeSender : IOtpSender
     {
         if (Fail) throw new WorkflowException(503, "Test SMTP unavailable.");
         SendCount++; Code = body; return Task.CompletedTask;
+    }
+
+    public Task SendEmailWithAttachment(string email, string subject, string body, EmailAttachment attachment, CancellationToken ct)
+    {
+        if (Fail) throw new WorkflowException(503, "Test SMTP unavailable.");
+        SendCount++;
+        SentAttachments.Add(new SentAttachmentRecord(email, subject, body, attachment));
+        return Task.CompletedTask;
     }
 }
 
