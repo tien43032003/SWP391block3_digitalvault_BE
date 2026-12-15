@@ -54,11 +54,12 @@ public sealed class VaultService(
         if (vault.HandoverRequests.Any(r => r.Status != "Cancelled" && r.Status != "Declined")) throw new WorkflowException(409, "Kho đang có hồ sơ bàn giao nên không thể thay đổi.");
     }
 
-    private async Task OperatorRole(int user, CancellationToken ct)
+    private async Task<User> OperatorRole(int user, CancellationToken ct)
     {
         var account = await repository.User(user, ct);
         if (account is null || account.Status != "Active" || account.Authentications.Any(a => a.LockedUntil > DateTime.UtcNow) || !account.Roles.Any(r => r.RoleName == ExecutorRole))
             throw new WorkflowException(403, "Cần tài khoản người thi hành đang hoạt động.");
+        return account;
     }
 
     private async Task<VaultEntity> OwnedVault(int user, int vault, CancellationToken ct)
@@ -140,16 +141,19 @@ public sealed class VaultService(
         return a;
     }
 
-    private async Task<HandoverRequest> Executed(int user, int request, CancellationToken ct)
+    private async Task<(HandoverRequest Request, User Account)> ExecutedWithUser(int user, int request, CancellationToken ct)
     {
-        await OperatorRole(user, ct);
+        var account = await OperatorRole(user, ct);
         var r = await repository.Request(request, ct);
         if (r is null || r.ExecutorId != user || !r.Vault.ExecutorAssignments.Any(x => x.ExecutorId == user && (x.Status == "Active" || x.Status == "AutoAssigned" || r.Status == "Declined")))
             throw new WorkflowException(404, "Không tìm thấy hồ sơ hoặc phân công người thi hành đã hết hiệu lực.");
         if (r.Vault.OwnerId == user || r.HandoverCases.Any(c => c.Assignment.BeneficiaryId == user))
             throw new WorkflowException(403, "Người thi hành không được là chủ sở hữu hoặc người thụ hưởng.");
-        return r;
+        return (r, account);
     }
+
+    private async Task<HandoverRequest> Executed(int user, int request, CancellationToken ct) =>
+        (await ExecutedWithUser(user, request, ct)).Request;
 
     public async Task<HandoverDto> CreateHandoverRequest(int user, int vaultId, string requestType, CancellationToken ct)
     {
@@ -377,14 +381,29 @@ public sealed class VaultService(
         return Map(r) with { Documents = documents };
     }
 
-    public async Task<DocumentContent> RequestDocument(int user, int request, int document, CancellationToken ct)
+    private async Task<(User Account, HandoverDocument Document, DocumentContent Content)> ReadRequestDocumentAsync(int user, int request, int document, CancellationToken ct)
     {
-        var r = await Executed(user, request, ct);
+        var (r, account) = await ExecutedWithUser(user, request, ct);
         var d = r.HandoverDocuments.SingleOrDefault(x => x.HandoverDocumentId == document) ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ.");
         var content = await Read(d.StoragePath, ct);
+        return (account, d, content);
+    }
+
+    public async Task<DocumentContent> RequestDocument(int user, int request, int document, CancellationToken ct)
+    {
+        var (_, d, content) = await ReadRequestDocumentAsync(user, request, document, ct);
         Audit(user, "DownloadDocument", "HandoverDocument", d.HandoverDocumentId, "Success");
         await repository.Save(ct);
         return content;
+    }
+
+    public async Task<DocumentDeliveryDto> DeliverRequestDocument(int user, int request, int document, CancellationToken ct)
+    {
+        var (account, d, content) = await ReadRequestDocumentAsync(user, request, document, ct);
+        var delivery = await DeliverDocumentByEmailAsync(mailSender, account.Email, content, ct);
+        Audit(user, "DownloadDocument", "HandoverDocument", d.HandoverDocumentId, "Success");
+        await repository.Save(ct);
+        return delivery;
     }
 
     private async Task<DocumentContent> Read(string path, CancellationToken ct)
@@ -521,17 +540,97 @@ public sealed class VaultService(
         return result.Items.FirstOrDefault(x => x.Asset.AssetId == asset) ?? throw new WorkflowException(404, "Không tìm thấy tài sản thừa kế.");
     }
 
-    public async Task<DocumentContent> InheritedDocument(int user, int asset, int document, CancellationToken ct)
+    private async Task<(User Account, AssetDocument Document, DocumentContent Content)> ReadInheritedDocumentAsync(int user, int asset, int document, CancellationToken ct)
     {
         await InheritedAsset(user, asset, ct);
+        var account = await Role(user, BeneficiaryRole, ct);
         var a = await repository.Asset(asset, ct) ?? throw new WorkflowException(404, "Không tìm thấy tài sản.");
         var d = a.AssetDocuments.SingleOrDefault(x => x.DocumentId == document && x.Status == "Active") ?? throw new WorkflowException(404, "Không tìm thấy giấy tờ đã bàn giao.");
         if (workflow is not null && await workflow.HasOpenDisputeForAsset(asset, ct))
             throw new WorkflowException(409, "Tài sản đang có khiếu nại chưa được giải quyết, tạm thời không thể tải tài liệu.");
         var content = await Read(d.StoragePath, ct);
+        return (account, d, content);
+    }
+
+    public async Task<DocumentContent> InheritedDocument(int user, int asset, int document, CancellationToken ct)
+    {
+        var (_, d, content) = await ReadInheritedDocumentAsync(user, asset, document, ct);
         Audit(user, "DownloadDocument", "AssetDocument", d.DocumentId, "Success");
         await repository.Save(ct);
         return content;
+    }
+
+    public async Task<DocumentDeliveryDto> DeliverInheritedDocument(int user, int asset, int document, CancellationToken ct)
+    {
+        var (account, d, content) = await ReadInheritedDocumentAsync(user, asset, document, ct);
+        var delivery = await DeliverDocumentByEmailAsync(mailSender, account.Email, content, ct);
+        Audit(user, "DownloadDocument", "AssetDocument", d.DocumentId, "Success");
+        await repository.Save(ct);
+        return delivery;
+    }
+
+    internal static async Task<DocumentDeliveryDto> DeliverDocumentByEmailAsync(
+        IOtpSender? sender,
+        string? recipientEmail,
+        DocumentContent doc,
+        CancellationToken ct)
+    {
+        if (sender is null)
+            throw new WorkflowException(503, "Dịch vụ gửi email chưa được cấu hình.");
+
+        var trimmedEmail = recipientEmail?.Trim();
+        if (string.IsNullOrWhiteSpace(trimmedEmail)
+            || !MailAddress.TryCreate(trimmedEmail, out var parsed)
+            || !string.Equals(parsed.Address, trimmedEmail, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new WorkflowException(400, "Tài khoản chưa có địa chỉ email hợp lệ để nhận giấy tờ.");
+        }
+
+        var safeFileName = PasswordZipArchive.SanitizeEntryFileName(doc.FileName);
+        var zipFileName = PasswordZipArchive.BuildZipFileName(safeFileName);
+        var password = PasswordZipArchive.GeneratePassword();
+        var zipBytes = PasswordZipArchive.Create(safeFileName, doc.Content, password);
+
+        var subject = $"DigitalVault - Giấy tờ được bảo vệ: {safeFileName}";
+        var signatureNote = doc.SignatureValid switch
+        {
+            true => "Trạng thái chữ ký số: Hợp lệ (đã xác minh).\n",
+            false => "Trạng thái chữ ký số: KHÔNG hợp lệ hoặc không thể xác minh.\n",
+            null => string.Empty
+        };
+        var body =
+            $"Xin chào,\n\n" +
+            $"Hệ thống DigitalVault đã nén giấy tờ bạn yêu cầu tải xuống thành tệp .zip có mật khẩu bảo vệ.\n\n" +
+            $"Tên giấy tờ gốc: {safeFileName}\n" +
+            $"Tệp đính kèm: {zipFileName}\n" +
+            $"Mật khẩu giải nén: {password}\n" +
+            signatureNote +
+            $"\nLưu ý bảo mật: Tuyệt đối không chia sẻ mật khẩu giải nén hoặc email này cho bất kỳ ai khác.";
+
+        await sender.SendEmailWithAttachment(
+            trimmedEmail,
+            subject,
+            body,
+            new EmailAttachment(zipFileName, "application/zip", zipBytes),
+            ct);
+
+        return new DocumentDeliveryDto(
+            "Giấy tờ đã được nén thành tệp .zip có mật khẩu bảo vệ và gửi tới email của bạn.",
+            safeFileName,
+            zipFileName,
+            MaskEmail(trimmedEmail),
+            doc.SignatureValid);
+    }
+
+    private static string MaskEmail(string email)
+    {
+        var atIndex = email.LastIndexOf('@');
+        if (atIndex <= 0)
+            return "***";
+
+        var local = email[..atIndex];
+        var domain = email[atIndex..];
+        return $"{local[0]}***{domain}";
     }
 
     private void Audit(int user, string action, string type, int id, string result) => repository.Add(new AuditLog

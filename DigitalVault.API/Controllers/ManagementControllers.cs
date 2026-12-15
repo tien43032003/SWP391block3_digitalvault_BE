@@ -41,7 +41,7 @@ public sealed class OwnerManagementController(ManagementService service) : Vault
     public Task<PageDto<ManagedDocumentDto>> Documents(int assetId, [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default) =>
         service.Documents(UserId, assetId, page, pageSize, ct);
 
-    [HttpGet("assets/{assetId:int}/documents/{documentId:int}/content")] public async Task<IActionResult> Document(int assetId, int documentId, CancellationToken ct) => ContentFile(await service.OwnerDocument(UserId, assetId, documentId, ct));
+    [HttpGet("assets/{assetId:int}/documents/{documentId:int}/content")] public async Task<IActionResult> Document(int assetId, int documentId, CancellationToken ct) => DeliveredJson(await service.DeliverOwnerDocument(UserId, assetId, documentId, ct));
     [HttpPost("assets/{assetId:int}/documents/{documentId:int}/revoke")] public async Task<IActionResult> RevokeDocument(int assetId, int documentId, CancellationToken ct) { await service.RevokeDocument(UserId, assetId, documentId, ct); return NoContent(); }
     [HttpPut("vaults/{vaultId:int}/executor")] public async Task<IActionResult> Executor(int vaultId, ExecutorInput input, CancellationToken ct) { await service.AssignExecutor(UserId, vaultId, input, ct); return NoContent(); }
     [HttpPost("vaults/{vaultId:int}/handovers")] public async Task<IActionResult> Create(int vaultId, CancellationToken ct) { var r = await service.CreateRequest(UserId, vaultId, ct); return Created($"/api/owner/handovers/{r.RequestId}", r); }
@@ -111,8 +111,8 @@ public sealed class LegalController(ManagementService service) : VaultController
     public Task<IReadOnlyList<DocumentDto>> Documents(int requestId, CancellationToken ct) => service.LegalDocuments(UserId, requestId, ct);
     [HttpGet] public Task<PageDto<HandoverDto>> Requests([FromQuery] int page = 1, [FromQuery] int pageSize = 20, [FromQuery] string? status = null, CancellationToken ct = default) => service.Requests(UserId, "LegalVerifier", page, pageSize, status, ct);
     [HttpGet("{requestId:int}")] public async Task<IActionResult> Detail(int requestId, CancellationToken ct) { var value = await service.LegalDetail(UserId, requestId, ct); return Ok(new { request = value.Request, verification = value.Verification }); }
-    [HttpGet("{requestId:int}/documents/{documentId:int}/content")] public async Task<IActionResult> Document(int requestId, int documentId, CancellationToken ct) => ContentFile(await service.LegalDocument(UserId, requestId, documentId, false, ct));
-    [HttpGet("{requestId:int}/asset-documents/{documentId:int}/content")] public async Task<IActionResult> AssetDocument(int requestId, int documentId, CancellationToken ct) => ContentFile(await service.LegalDocument(UserId, requestId, documentId, true, ct));
+    [HttpGet("{requestId:int}/documents/{documentId:int}/content")] public async Task<IActionResult> Document(int requestId, int documentId, CancellationToken ct) => DeliveredJson(await service.DeliverLegalDocument(UserId, requestId, documentId, false, ct));
+    [HttpGet("{requestId:int}/asset-documents/{documentId:int}/content")] public async Task<IActionResult> AssetDocument(int requestId, int documentId, CancellationToken ct) => DeliveredJson(await service.DeliverLegalDocument(UserId, requestId, documentId, true, ct));
     [HttpGet("{requestId:int}/documents/{documentId:int}/signature-status")]
     public async Task<IActionResult> DocumentSignatureStatus(int requestId, int documentId, CancellationToken ct)
     {
@@ -183,7 +183,7 @@ public sealed class BeneficiaryHandoverController(IBeneficiaryService service) :
 {
     [HttpGet] public Task<PageDto<CaseDto>> Cases([FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default) => service.Cases(UserId, SessionId, page, pageSize, ct);
     [HttpGet("{handoverId:int}")] public Task<CaseDto> Case(int handoverId, CancellationToken ct) => service.Detail(UserId, SessionId, handoverId, ct);
-    [HttpGet("{handoverId:int}/documents/{documentId:int}/content")] public async Task<IActionResult> Document(int handoverId, int documentId, CancellationToken ct) => ContentFile(await service.Document(UserId, SessionId, handoverId, documentId, ct));
+    [HttpGet("{handoverId:int}/documents/{documentId:int}/content")] public async Task<IActionResult> Document(int handoverId, int documentId, CancellationToken ct) => DeliveredJson(await service.DeliverDocument(UserId, SessionId, handoverId, documentId, ct));
     [HttpPost("{handoverId:int}/receipt"), RequestSizeLimit(11 * 1024 * 1024)]
     public async Task<ReceiptDto> Receipt(int handoverId, [FromForm] BeneficiaryReceiptForm form, CancellationToken ct) =>
         await service.Confirm(UserId, SessionId, handoverId, new ReceiptInput(form.Note), await ReadUpload(form.File, ct), await ReadSignature(form.Signature, ct), ct);

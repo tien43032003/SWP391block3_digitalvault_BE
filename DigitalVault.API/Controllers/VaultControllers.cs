@@ -29,15 +29,10 @@ public abstract class VaultController : ControllerBase
         if (file.Length is <= 0 or > 16384) throw new WorkflowException(400, "Invalid detached signature size.");
         using var buffer = new MemoryStream(); await file.CopyToAsync(buffer, ct); return buffer.ToArray();
     }
-    protected IActionResult ContentFile(DocumentContent doc)
+    protected IActionResult DeliveredJson(DocumentDeliveryDto result)
     {
-        if (doc.SignatureValid is not null)
-        {
-            Response.Headers["X-Signature-Valid"] = doc.SignatureValid.Value ? "true" : "false";
-        }
         Response.Headers["Cache-Control"] = "no-store";
-        Response.Headers["X-Content-Type-Options"] = "nosniff";
-        return File(doc.Content, doc.FileType, doc.FileName, enableRangeProcessing: false);
+        return Ok(result);
     }
 }
 
@@ -141,7 +136,7 @@ public sealed class ExecutorController(VaultService service) : VaultController
     public Task<HandoverDto> Detail(int requestId, CancellationToken ct) => service.Request(UserId, requestId, ct);
 
     [HttpGet("{requestId:int}/documents/{documentId:int}/content")]
-    public async Task<IActionResult> Document(int requestId, int documentId, CancellationToken ct) => ContentFile(await service.RequestDocument(UserId, requestId, documentId, ct));
+    public async Task<IActionResult> Document(int requestId, int documentId, CancellationToken ct) => DeliveredJson(await service.DeliverRequestDocument(UserId, requestId, documentId, ct));
 
     [HttpPost("{requestId:int}/complete"), RequestSizeLimit(11 * 1024 * 1024)]
     public async Task<IActionResult> Complete(int requestId, [FromForm] CompletionForm form, CancellationToken ct)
@@ -191,7 +186,7 @@ public sealed class BeneficiaryController(VaultService service, IdentityService 
     public async Task<IActionResult> Document(int assetId, int documentId, CancellationToken ct)
     {
         otp.RequireVerified(SessionId);
-        return ContentFile(await service.InheritedDocument(UserId, assetId, documentId, ct));
+        return DeliveredJson(await service.DeliverInheritedDocument(UserId, assetId, documentId, ct));
     }
 }
 

@@ -390,14 +390,37 @@ internal static class JwtWorkflowTests
             forbiddenDeath.Add(new ByteArrayContent("%PDF-1.7 death"u8.ToArray()), "DeathCertificate", "death.pdf");
             await Expect(await client.PostAsync($"/api/owner/assets/{handover.Asset}/documents", forbiddenDeath), HttpStatusCode.BadRequest, "Owner cannot submit a DeathCertificate through asset upload");
         }
+        var jwtSender = (FakeSender)app.Services.GetRequiredService<IOtpSender>();
+        var attachmentsBeforeOther = jwtSender.SentAttachments.Count;
         As("other"); await Expect(await client.GetAsync($"/api/owner/assets/{handover.Asset}/documents/{doc.DocumentId}/content"), HttpStatusCode.NotFound, "owner download rejects another owner");
+        check(jwtSender.SentAttachments.Count == attachmentsBeforeOther, "rejected cross-owner download sends no email");
         using (var crossOwner = new MultipartFormDataContent())
         {
             var content = new ByteArrayContent("cross owner file"u8.ToArray()); content.Headers.ContentType = new("text/plain"); crossOwner.Add(content, "File", "other.txt");
             crossOwner.Add(new ByteArrayContent(new byte[256]), "Signature", "other.sig");
             await Expect(await client.PostAsync($"/api/owner/assets/{handover.Asset}/documents", crossOwner), HttpStatusCode.NotFound, "Owner upload checks ownership before signature or persistence");
         }
-        As("owner"); check((await client.GetStringAsync($"/api/owner/assets/{handover.Asset}/documents/{doc.DocumentId}/content")) == "inheritance instructions", "owner downloads decrypted content with ownership check");
+        As("owner");
+        var attachmentsBeforeOwner = jwtSender.SentAttachments.Count;
+        var ownerContentResponse = await client.GetAsync($"/api/owner/assets/{handover.Asset}/documents/{doc.DocumentId}/content");
+        await Expect(ownerContentResponse, HttpStatusCode.OK, "owner requests decrypted document delivery with ownership check");
+        var ownerContentBody = await ownerContentResponse.Content.ReadAsStringAsync();
+        var ownerDelivery = System.Text.Json.JsonSerializer.Deserialize<DocumentDeliveryDto>(ownerContentBody, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+        check(ownerContentResponse.Content.Headers.ContentType?.MediaType == "application/json" &&
+            ownerContentResponse.Headers.CacheControl?.NoStore == true &&
+            !ownerContentResponse.Content.Headers.Contains("Content-Disposition") &&
+            ownerContentResponse.Content.Headers.ContentDisposition is null &&
+            !ownerContentBody.Contains("inheritance instructions", StringComparison.Ordinal),
+            "owner /content returns no-store JSON delivery DTO instead of raw document bytes");
+        check(jwtSender.SentAttachments.Count == attachmentsBeforeOwner + 1, "owner document delivery sends exactly one zip email");
+        var ownerSent = jwtSender.SentAttachments[^1];
+        var ownerZipPassword = DocumentZipDeliveryTests.ExtractPasswordFromBody(ownerSent.Body, ownerDelivery.FileName, ownerDelivery.ZipFileName);
+        check(ownerZipPassword is not null && !ownerContentBody.Contains(ownerZipPassword, StringComparison.Ordinal), "emailed zip password is present in email body and omitted from HTTP response");
+        check(ownerSent.Email == "owner@example.test" &&
+            ownerSent.Attachment.ContentType == "application/zip" &&
+            ownerDelivery.ZipFileName.EndsWith(".zip", StringComparison.Ordinal) &&
+            Encoding.UTF8.GetString(PasswordZipArchive.ExtractSingle(ownerSent.Attachment.Content, ownerZipPassword!)) == "inheritance instructions",
+            "owner receives password-protected zip containing exact decrypted content");
         using (var bad = new MultipartFormDataContent())
         {
             var b = new ByteArrayContent("wrong PNG"u8.ToArray()); b.Headers.ContentType = new("image/png"); bad.Add(b, "File", "bad.png"); bad.Add(new StringContent(ids["recipient"].ToString()), "BeneficiaryId"); bad.Add(new ByteArrayContent(new byte[256]), "Signature", "bad.sig");

@@ -17,11 +17,15 @@ public sealed class MailOptions
     public string Password { get; set; } = "";
     public string From { get; set; } = "";
 }
+public sealed record EmailAttachment(string FileName, string ContentType, byte[] Content);
+
 public interface IOtpSender
 {
     Task Send(string email, string code, CancellationToken ct);
     Task Send(string email, string code, int expiryMinutes, CancellationToken ct) => Send(email, code, ct);
     Task SendEmail(string email, string subject, string body, CancellationToken ct); // BỔ SUNG
+    Task SendEmailWithAttachment(string email, string subject, string body, EmailAttachment attachment, CancellationToken ct)
+        => SendEmail(email, subject, body, ct);
 }
 public sealed class SmtpOtpSender(MailOptions options, ILogger<SmtpOtpSender>? logger = null) : IOtpSender
 {
@@ -39,7 +43,16 @@ public sealed class SmtpOtpSender(MailOptions options, ILogger<SmtpOtpSender>? l
     }
 
     // BỔ SUNG HÀM NÀY
-    public async Task SendEmail(string email, string subject, string body, CancellationToken ct)
+    public Task SendEmail(string email, string subject, string body, CancellationToken ct)
+        => SendMessageAsync(email, subject, body, null, ct);
+
+    public Task SendEmailWithAttachment(string email, string subject, string body, EmailAttachment attachment, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(attachment);
+        return SendMessageAsync(email, subject, body, attachment, ct);
+    }
+
+    private async Task SendMessageAsync(string email, string subject, string body, EmailAttachment? attachment, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(options.Host) || !MailAddress.TryCreate(options.From, out _) || options.Port is < 1 or > 65535)
             throw new WorkflowException(503, "OTP email delivery is not configured.");
@@ -54,8 +67,22 @@ public sealed class SmtpOtpSender(MailOptions options, ILogger<SmtpOtpSender>? l
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
 
+        MemoryStream? attachmentStream = null;
+        Attachment? mailAttachment = null;
         try
         {
+            if (attachment is not null)
+            {
+                attachmentStream = new MemoryStream(attachment.Content, writable: false);
+                mailAttachment = new Attachment(attachmentStream, attachment.FileName, attachment.ContentType)
+                {
+                    NameEncoding = Encoding.UTF8
+                };
+                if (mailAttachment.ContentDisposition is not null)
+                    mailAttachment.ContentDisposition.FileName = ToAsciiDispositionFileName(attachment.FileName);
+                message.Attachments.Add(mailAttachment);
+            }
+
             await client.SendMailAsync(message, timeout.Token);
         }
         catch (SmtpException ex)
@@ -68,6 +95,39 @@ public sealed class SmtpOtpSender(MailOptions options, ILogger<SmtpOtpSender>? l
         {
             throw new WorkflowException(503, "Email delivery timed out. Please retry later.");
         }
+        finally
+        {
+            mailAttachment?.Dispose();
+            attachmentStream?.Dispose();
+        }
+    }
+
+    private static string ToAsciiDispositionFileName(string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName))
+            return "attachment.zip";
+
+        var sanitized = PasswordZipArchive.SanitizeEntryFileName(fileName);
+        if (sanitized.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            return PasswordZipArchive.BuildZipFileName(sanitized);
+
+        var sb = new StringBuilder(sanitized.Length);
+        foreach (var ch in sanitized)
+        {
+            var isSafe = (ch >= 'a' && ch <= 'z')
+                || (ch >= 'A' && ch <= 'Z')
+                || (ch >= '0' && ch <= '9')
+                || ch == '-'
+                || ch == '_'
+                || ch == '.';
+            sb.Append(isSafe ? ch : '_');
+        }
+
+        var result = sb.ToString().Trim();
+        if (result.Length == 0 || result.All(c => c == '.'))
+            return "attachment.zip";
+
+        return result.Length > 255 ? result[..255] : result;
     }
 }
 public sealed record OtpChallenge(string ChallengeId, DateTime ExpiresAt);
